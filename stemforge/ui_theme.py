@@ -233,6 +233,34 @@ input[type="range"] {{ accent-color: {CYAN}; }}
 /* ---------- audio */
 .waveform-container, [data-testid="waveform-Audio"] {{ filter: drop-shadow(0 0 6px rgba(0,240,255,0.35)); }}
 
+/* ---------- AI detector cards */
+.det-card {{ border: 1px solid {LINE}; border-radius: 18px; padding: 16px 18px; margin: 0 0 16px;
+            background: linear-gradient(160deg, rgba(0,240,255,0.05), rgba(255,43,214,0.04)), {PANEL}; }}
+.det-card.ai {{ box-shadow: 0 0 26px rgba(255,43,214,0.28); border-color: rgba(255,43,214,0.55); }}
+.det-card.human {{ box-shadow: 0 0 26px rgba(57,255,20,0.22); border-color: rgba(57,255,20,0.5); }}
+.det-card.unsure {{ box-shadow: 0 0 26px rgba(255,176,0,0.22); border-color: rgba(255,176,0,0.5); }}
+.det-head {{ display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }}
+.det-file {{ color: {TEXT}; font-weight: 700; font-size: 1.05rem; word-break: break-all; }}
+.det-verdict {{ font-weight: 800; letter-spacing: .03em; text-transform: uppercase; font-size: .95rem; white-space: nowrap; }}
+.det-card.ai .det-verdict {{ color: {MAGENTA}; text-shadow: 0 0 12px rgba(255,43,214,0.7); }}
+.det-card.human .det-verdict {{ color: {LIME}; text-shadow: 0 0 12px rgba(57,255,20,0.6); }}
+.det-card.unsure .det-verdict {{ color: {AMBER}; text-shadow: 0 0 12px rgba(255,176,0,0.6); }}
+.det-agree {{ color: {MUTED}; font-size: .88rem; margin: 6px 0 12px; }}
+.det-bar {{ position: relative; height: 14px; border-radius: 8px; background: #15152a; overflow: visible; }}
+.det-bar.big {{ height: 22px; }}
+.det-bar span {{ position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: .75rem; color: {TEXT};
+                font-weight: 700; text-shadow: 0 0 6px #000; }}
+.det-bar.big span {{ font-size: .95rem; }}
+.det-bar.off {{ background: repeating-linear-gradient(45deg, #101020 0 6px, #0b0b16 6px 12px); }}
+.det-bar.off span {{ color: {MUTED}; font-weight: 400; }}
+.det-fill {{ height: 100%; border-radius: 8px; background: linear-gradient(90deg, {LIME}, {AMBER} 50%, {MAGENTA});
+             box-shadow: 0 0 12px rgba(255,43,214,0.35); }}
+.det-mark {{ position: absolute; top: -3px; bottom: -3px; width: 3px; background: #fff; border-radius: 2px;
+             box-shadow: 0 0 8px #fff; transform: translateX(-1px); }}
+.det-row {{ display: grid; grid-template-columns: minmax(180px, 38%) 1fr; gap: 12px; align-items: center; margin: 8px 0; }}
+.det-name {{ color: {TEXT}; font-size: .9rem; }}
+.det-name small {{ display: block; color: {MUTED}; font-size: .75rem; }}
+
 /* ---------- scrollbars */
 ::-webkit-scrollbar {{ width: 10px; height: 10px; }}
 ::-webkit-scrollbar-track {{ background: {BLACK}; }}

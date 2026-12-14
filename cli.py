@@ -5,6 +5,7 @@
     python cli.py guitar.wav bass.wav vocals.wav --midi-only        # just MIDI, into ./midi
     python cli.py song.wav --recipe metallic                        # settings for what you hear
     python cli.py --recipes                                         # list the recipes
+    python cli.py song.mp3 --detect                                 # is it AI? breakdown per detector
 """
 
 import argparse
@@ -41,6 +42,12 @@ def main():
                    help="don't run Intrect de-artifact even if it's installed")
     c.add_argument("--no-voice-check", action="store_true",
                    help="don't score vocal stems with the synthetic-voice detector")
+    d = ap.add_argument_group("AI music detector")
+    d.add_argument("--detect", action="store_true",
+                   help="don't clean anything: check each file for AI generation and print a breakdown per detector")
+    d.add_argument("--engines", default="", help="comma-separated detector engines (default: all), e.g. artifactnet,codec")
+    d.add_argument("--no-model-download", action="store_true",
+                   help="only use detector models that are already downloaded")
     m = ap.add_argument_group("MIDI")
     m.add_argument("--midi-only", action="store_true",
                    help="no splitting or cleanup: convert each file to MIDI as it is, and copy the .mid files "
@@ -59,6 +66,8 @@ def main():
         return
     if not a.inputs:
         ap.error("give at least one audio file or ZIP")
+    if a.detect:
+        return _detect(a)
     if a.midi_only:
         a.no_split, a.no_clean, a.no_midi = True, True, False
 
@@ -91,6 +100,34 @@ def main():
                 print(f"  {r.final.name:40s} body knocks, kept as audio")
         return
     print(f"\nFixed tracks: {res.stems_zip}\nEverything:   {res.zip_path}")
+
+
+
+def _detect(a):
+    import tempfile
+    import time
+    from stemforge.detect import detect, report_json, report_md
+    from stemforge.ingest import collect_inputs
+    files = collect_inputs(a.inputs, Path(tempfile.mkdtemp(prefix="hyphenated_detect_")))
+    if not files:
+        raise SystemExit("No audio found.")
+    engines = [e.strip() for e in a.engines.split(",") if e.strip()] or None
+    reports = []
+    for f in files:
+        print(f"\n{f.path.name}")
+        rep = detect(f.path, engines=engines, allow_download=not a.no_model_download, log=print, name=f.path.name)
+        reports.append(rep)
+        score = f"{rep.p_ai:.0%}" if rep.p_ai is not None else "-"
+        print(f"  {rep.verdict} ({score}). {rep.agreement}")
+        for r in rep.engines:
+            s = f"{r.p_ai:6.0%}" if r.p_ai is not None else "     -"
+            print(f"  {s}  {r.name}" + ("" if r.status == "ok" else f"  [not used: {r.note}]"))
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    (out / f"ai_detection_{stamp}.md").write_text(report_md(reports), encoding="utf-8")
+    (out / f"ai_detection_{stamp}.json").write_text(report_json(reports), encoding="utf-8")
+    print(f"\nFull breakdown: {(out / f'ai_detection_{stamp}.md').resolve()}")
 
 
 if __name__ == "__main__":

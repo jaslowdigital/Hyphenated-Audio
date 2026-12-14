@@ -285,6 +285,72 @@ def keep_selected(job_dir, stem, take_label, take_paths, req_dict, mode, new_nam
 
 # ---------------------------------------------------------------- layout
 
+# ---------------------------------------------------------------- tab 3: AI detector
+
+def detector_status_md() -> str:
+    from stemforge import detect as det
+    rows = ["| Engine | Type | Status |", "|---|---|---|"]
+    for e in det.ENGINES:
+        ok, why = e.ready()
+        kind = "trained model" if e.kind == "model" else "evidence"
+        state = "<span class='st-ok'>ready</span>" if ok else f"<span class='st-off'>not installed</span> ({why})"
+        rows.append(f"| {e.name} | {kind} | {state} |")
+    return "\n".join(rows)
+
+
+def _bar(p: float | None, big: bool = False) -> str:
+    if p is None:
+        return "<div class='det-bar off'><span>not used</span></div>"
+    w = max(p, 0.01)
+    return (f"<div class='det-bar{' big' if big else ''}'><div class='det-fill' style='width:{p * 100:.0f}%;"
+            f"background-size:{100 / w:.0f}% 100%'></div>"
+            f"<div class='det-mark' style='left:{p * 100:.0f}%'></div><span>{p:.0%}</span></div>")
+
+
+def detector_cards(reports) -> str:
+    import html
+    out = []
+    for rep in reports:
+        tone = ("ai" if rep.p_ai is not None and rep.p_ai >= 0.65 else
+                "human" if rep.p_ai is not None and rep.p_ai <= 0.35 else "unsure")
+        rows = "".join(
+            f"<div class='det-row'><div class='det-name'>{html.escape(r.name)}"
+            f"<small>{'trained model' if r.kind == 'model' else 'evidence'}"
+            f"{'' if r.status == 'ok' else (' · not installed' if r.status == 'unavailable' and 'install' in r.note else ' · ' + html.escape(r.note[:70]))}"
+            f"</small></div>{_bar(r.p_ai)}</div>"
+            for r in rep.engines)
+        out.append(f"<div class='det-card {tone}'><div class='det-head'><div class='det-file'>{html.escape(rep.file)}</div>"
+                   f"<div class='det-verdict'>{html.escape(rep.verdict)}</div></div>{_bar(rep.p_ai, big=True)}"
+                   f"<div class='det-agree'>{html.escape(rep.agreement)}</div>{rows}</div>")
+    return "".join(out)
+
+
+def run_detector(files, folder, engines, allow_download, progress=gr.Progress()):
+    import time
+    from stemforge import detect as det
+    paths = _paths(files) + _paths(folder)
+    if not paths:
+        return "Drop some files or a folder at the top first.", "", "", None, None
+    found = collect_inputs(paths, Path(tempfile.mkdtemp(prefix="hyphenated_detect_")))
+    if not found:
+        return "No audio found in that upload.", "", "", None, None
+    keys = [e.key for e in det.ENGINES if e.name in (engines or [])] or None
+    reports, log = [], []
+    for i, f in enumerate(found):
+        progress(i / len(found), desc=f"Checking {f.path.name}")
+        reports.append(det.detect(f.path, engines=keys, allow_download=allow_download, log=log.append,
+                                  name=f.path.name))
+    out = OUT_ROOT / "detections"
+    out.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    md, js = out / f"ai_detection_{stamp}.md", out / f"ai_detection_{stamp}.json"
+    md.write_text(det.report_md(reports), encoding="utf-8")
+    js.write_text(det.report_json(reports), encoding="utf-8")
+    status = f"Checked **{len(reports)}** file{'s' if len(reports) != 1 else ''}." + (
+        "\n\n" + "\n".join(f"- {m}" for m in log) if log else "")
+    return status, detector_cards(reports), det.report_md(reports), str(md), str(js)
+
+
 def info(key: str):
     """An ⓘ button: a closed panel with the full explanation of the controls around it."""
     with gr.Accordion("ⓘ What does this do?", open=False, elem_classes="info-btn"):
@@ -478,6 +544,36 @@ def build_ui() -> gr.Blocks:
                         keep_status = gr.Markdown()
                         info("studio_keep")
 
+            # ======================================================= 3 · AI detector
+            with gr.Tab("3 · AI Detector", id="detector"):
+                from stemforge import detect as det
+                gr.Markdown("### Is it AI-generated?\nDrop files or a folder at the top, then press **Check for AI**. "
+                            "Several independent detectors each give their own score; the card combines them and the "
+                            "breakdown explains each one.")
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=4):
+                        d_engines = gr.CheckboxGroup([e.name for e in det.ENGINES],
+                                                     value=[e.name for e in det.ENGINES], label="Detectors to run",
+                                                     info="Ones that aren't installed are skipped and listed with how "
+                                                          "to add them.")
+                        d_allow = gr.Checkbox(True, label="Download detector models when needed",
+                                              info="Only the model files come from Hugging Face, once. Your audio "
+                                                   "never leaves this computer.")
+                        d_go = gr.Button("Check for AI", variant="primary", elem_classes="big-btn")
+                        with gr.Accordion("Detector status", open=False):
+                            gr.Markdown(detector_status_md())
+                        info("detector")
+                        gr.Markdown(f"<span class='step-note'>Second opinion online: Intrect's "
+                                    f"[ArtifactNet demo]({det.WEB_DEMO}) (uploads the file to their service).</span>")
+                    with gr.Column(scale=6):
+                        d_status = gr.Markdown("Results will appear here.")
+                        d_cards = gr.HTML()
+                        with gr.Row():
+                            d_md = gr.File(label="⬇ Report (Markdown)")
+                            d_json = gr.File(label="⬇ Report (JSON)")
+                        with gr.Accordion("Full breakdown", open=False):
+                            d_report = gr.Markdown()
+
             # ======================================================= help
             with gr.Tab("Help", id="help"):
                 gr.Markdown(full_guide().replace("](FIXING-AI-ARTIFACTS.md)", "](https://github.com/"
@@ -507,6 +603,7 @@ def build_ui() -> gr.Blocks:
                    [s_status, *players, take_pick, takes_state, req_state])
         keep.click(keep_selected, [job_state, s_stem, take_pick, takes_state, req_state, mode, new_name],
                    [keep_status, dl_stems, dl_all, pick, s_stem, report, s_current])
+        d_go.click(run_detector, [files, folder, d_engines, d_allow], [d_status, d_cards, d_report, d_md, d_json])
         demo.load(lambda: status_chips(), None, chips)
     return demo
 

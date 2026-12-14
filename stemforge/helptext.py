@@ -177,6 +177,36 @@ _add("studio_keep", "AI Studio: keeping a take", """
    tab 1 are rebuilt.
 """)
 
+# ---------------------------------------------------------------------------------------------------- tab 3
+
+_add("detector", "AI Detector: is this track AI-generated?", """
+Drop files or a folder at the top, choose the detectors, and press **Check for AI**. Each detector looks at
+something different and gives its own score; the card shows them side by side and combines them.
+
+| Detector | What it looks at | Counts as |
+|---|---|---|
+| **ArtifactNet** (Intrect) | A trained network that isolates codec residue, scored on 7 four-second pieces of the track | trained model |
+| **Fakeprint** (lofcz, Deezer's method) | Evenly spaced spectral peaks that AI vocoders' upsampling leaves between 1 and 8 kHz | trained model |
+| **SpecTTTra** (SONICS, via AIGM Detector) | A transformer trained on 97,000 songs, 49,000 of them from Suno and Udio | trained model, if installed |
+| **Music Forensics** (Vegoni) | Rule-based signs: a hard frequency cutoff, metronomic timing, squashed dynamics, generator names in the tags | evidence, if installed |
+| **Codec fingerprint** (built in) | A narrow buzz line at a neural codec's frame rate, and a frozen metallic noise floor | evidence |
+
+- **The combined score** is a weighted mean: trained models count fully, evidence counts for less.
+  **Likely AI** from 65 %, **likely human** at 35 % or below, **uncertain** in between.
+- **Agreement** says how many trained models lean each way. When they disagree, trust the result less.
+- **Detector models** download once from Hugging Face the first time they run (untick *Download detector
+  models* to use only what's already there). Your audio is never uploaded. ArtifactNet's and Fakeprint's models
+  are licensed for **non-commercial** use.
+- **Not installed?** SpecTTTra: `pip install git+https://github.com/shoegazerstella/ai-music-detector`.
+  Music Forensics: `pip install git+https://github.com/Vegoni/music-forensics`. Install them into
+  Hyphenated-Audio's own environment, then restart it.
+- **The reports** (Markdown and JSON) list every detector's score, what it found and its licence.
+
+**It's an estimate, not proof.** The detectors were trained on 2023–2025 generators and can miss newer ones;
+mastering, MP3 compression and stem separation change what they look for; and human music can share some traits.
+Don't use a score on its own as evidence about a person or for rights decisions.
+""")
+
 # ---------------------------------------------------------------------------------------------------- reference
 
 _add("workflow", "Step by step", """
@@ -219,7 +249,7 @@ started; voice check and drum2midi run locally once installed.
 """)
 
 GUIDE_ORDER = ["workflow", "drop", "types", "recipe", "basics", "cleanup", "midi", "results", "studio_conn",
-               "studio_task", "studio_gen", "studio_keep", "setup", "faq"]
+               "studio_task", "studio_gen", "studio_keep", "detector", "setup", "faq"]
 
 
 def section_md(key: str) -> str:

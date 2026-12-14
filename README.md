@@ -25,8 +25,9 @@ Drop in a song, a set of stems, or a ZIP folder (WAV, FLAC, MP3, AIFF, OGG, M4A)
    - **fix a section**: regenerate a slurred word, a glitch or a bad bar, and keep the rest of the track exactly as it was
    - **re-render** the whole track, keeping its melody and structure
    - **add a new instrument** that fits the music, **extract one instrument**, or **add a backing band** to a single track
-6. **Voice check** (optional): scores vocal stems for synthetic-voice artifacts with a published detector, as a hint in the report
-7. **Downloads it all together**: *Fixed tracks* (one FLAC or WAV per track, plus MIDI) and *Everything* (originals, what was removed, every AI take, the report). Both update every time you keep an AI take.
+6. **AI Detector**: is a track AI-generated? Runs several independent detectors (Intrect's ArtifactNet, the fakeprint model from lofcz / Deezer, SONICS SpecTTTra via AIGM Detector, Music Forensics, and a built-in codec fingerprint), combines them, and gives a breakdown for each
+7. **Voice check** (optional): scores vocal stems for synthetic-voice artifacts with a published detector, as a hint in the report
+8. **Downloads it all together**: *Fixed tracks* (one FLAC or WAV per track, plus MIDI) and *Everything* (originals, what was removed, every AI take, the report). Both update every time you keep an AI take.
 
 ![Hyphenated-Audio: Fix tracks](docs/screenshot.png)
 
@@ -80,6 +81,27 @@ The first run downloads ACE-Step into an `ace-step` folder next to Hyphenated-Au
 It installs into a `drum2midi` folder with its own Python (about 3 GB with PyTorch and its models) and is much slower than the built-in detector, especially without a GPU. Already have it somewhere else? Set `STEMFORGE_DRUM2MIDI` to its folder.
 
 > **Licence:** drum2midi's code is MIT, but the models it downloads by default (ADTOF and others) are **non-commercial only**, so the assembled drum pipeline is for non-commercial use. See its [THIRD-PARTY-NOTICES](https://github.com/miraer/drum2midi/blob/main/THIRD-PARTY-NOTICES.md).
+
+### AI Detector
+
+The **3 · AI Detector** tab (or `cli.py song.mp3 --detect`) checks whether tracks are AI-generated. Each detector gives its own score and explanation, and the card combines them:
+
+| Detector | Method | Included? | Licence of what it runs |
+|---|---|---|---|
+| [ArtifactNet](https://huggingface.co/intrect/artifactnet) (Intrect) | Trained network on codec residue, 7 × 4 s pieces (runner logic from [ArtifactBench](https://github.com/Intrect-io/artifactbench), MIT) | Model downloads on first use | **CC BY-NC 4.0, non-commercial**, patent pending |
+| [Fakeprint](https://github.com/lofcz/ai-music-detector) (lofcz, Deezer ISMIR 2025 method) | Evenly spaced vocoder peaks in the 1–8 kHz spectrum | 15 KB model downloads on first use | Code MIT; method **CC BY-NC 4.0** |
+| [SpecTTTra](https://github.com/shoegazerstella/ai-music-detector) (SONICS, via AIGM Detector) | Spectro-temporal transformer trained on Suno / Udio | Install AIGM Detector yourself | MIT |
+| [Music Forensics](https://github.com/Vegoni/music-forensics) (Vegoni) | Rule-based signs: cutoff, timing, dynamics, metadata | Install it yourself (it publishes no licence) | — |
+| Codec fingerprint (built in) | Narrow codec frame-rate buzz line, frozen noise floor | Yes | MIT |
+
+Only the model files are downloaded (from Hugging Face, pinned versions); **your audio never leaves the computer**. Intrect also runs ArtifactNet online at [demo.intrect.io](https://demo.intrect.io/), which uploads the file, so Hyphenated-Audio only links to it. Detection is an estimate, not proof: the models were trained on 2023–2025 generators and can be wrong on newer ones, on heavily processed audio, and on human music that shares the same traits.
+
+```bash
+.venv/bin/python cli.py song.mp3 --detect                     # all detectors, breakdown + report in ./output
+.venv/bin/python cli.py ./my-folder --detect --engines artifactnet,codec
+.venv/bin/python -m pip install git+https://github.com/shoegazerstella/ai-music-detector   # adds SpecTTTra
+.venv/bin/python -m pip install git+https://github.com/Vegoni/music-forensics             # adds Music Forensics
+```
 
 ### Intrect de-leak and de-artifact (optional, paid)
 
@@ -195,6 +217,8 @@ stemforge/
   recipes.py            starting settings by symptom and by generator
   intrect.py            runs Intrect de-leak / de-artifact when installed
   voicecheck/           synthetic-voice detector (model from Sun et al., MIT)
+  detect/               AI Detector: engines, combined verdict, reports
+  ui_theme.py           the black-and-neon look
   drum2midi_engine.py   runs drum2midi (optional) for drum MIDI
   pipeline.py           runs a job, writes the report and both ZIPs, reopens jobs
   acestep.py            client for the ACE-Step 1.5 REST API (AI Studio)
