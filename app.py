@@ -19,6 +19,15 @@ from stemforge.separate import available_backend
 from stemforge.transcribe import basic_pitch_available
 
 ROOT = Path(__file__).resolve().parent
+
+CODEC_RATES = {
+    "Auto-detect": None,
+    "75 Hz (EnCodec, most generators)": 75.0,
+    "50 Hz (SoundStream)": 50.0,
+    "86.1 Hz (DAC 44 kHz)": 86.1,
+    "25 Hz": 25.0,
+    "12.5 Hz": 12.5,
+}
 OUT_ROOT = Path(os.environ.get("STEMFORGE_OUTPUT", ROOT / "output"))
 
 CSS = """
@@ -54,8 +63,8 @@ def preview_files(files):
     return gr.update(value=rows, visible=True), msg
 
 
-def process(files, table, strength, split, do_clean, do_midi, deess, gate, residue, resonance, hiss, vst_text,
-            progress=gr.Progress()):
+def process(files, table, strength, split, do_clean, do_midi, deess, gate, rvq, rvq_rate, residue, resonance,
+            hiss, vst_text, progress=gr.Progress()):
     empty = (None, gr.update(choices=[], value=None), None, None, None, None, "", {})
     if not files:
         yield ("Please add at least one file.",) + empty
@@ -68,7 +77,7 @@ def process(files, table, strength, split, do_clean, do_midi, deess, gate, resid
 
     opts = JobOptions(
         strength=strength / 100, split_mixes=split, clean_audio=do_clean, make_midi=do_midi,
-        deess=deess.lower(), gate=gate.lower(), residue=residue, resonance=resonance, hiss=hiss,
+        deess=deess.lower(), gate=gate.lower(), rvq=rvq, rvq_rate=CODEC_RATES.get(rvq_rate), residue=residue, resonance=resonance, hiss=hiss,
         vst_paths=[l.strip() for l in (vst_text or "").splitlines() if l.strip()],
         stem_overrides=overrides,
     )
@@ -139,6 +148,12 @@ def build_ui() -> gr.Blocks:
                     do_midi = gr.Checkbox(True, label="Make MIDI")
                 with gr.Accordion("Advanced", open=False):
                     with gr.Row():
+                        rvq = gr.Checkbox(True, label="Remove AI codec artifacts (RVQ)",
+                                          info="Buzz, frozen metallic noise, pre-echo and fake air left by "
+                                               "the codecs in Suno, Udio and similar tools. Runs first.")
+                        rvq_rate = gr.Dropdown(list(CODEC_RATES), value="Auto-detect", label="Codec frame rate",
+                                               info="Leave on Auto-detect unless you know the generator's codec.")
+                    with gr.Row():
                         deess = gr.Radio(["Auto", "On", "Off"], value="Auto", label="De-ess (harsh s / sh / t)",
                                          info="Auto = vocals only")
                         gate = gr.Radio(["Auto", "On", "Off"], value="Auto", label="Quiet the gaps (bleed)",
@@ -167,7 +182,8 @@ def build_ui() -> gr.Blocks:
 
         files.change(preview_files, files, [table, found_msg])
         go.click(process,
-                 [files, table, strength, split, do_clean, do_midi, deess, gate, residue, resonance, hiss, vst],
+                 [files, table, strength, split, do_clean, do_midi, deess, gate, rvq, rvq_rate, residue, resonance,
+                  hiss, vst],
                  [status, zip_out, pick, a_orig, a_clean, a_removed, midi_out, report, stems_state])
         pick.change(pick_stem, [pick, stems_state], [a_orig, a_clean, a_removed, midi_out])
     return demo

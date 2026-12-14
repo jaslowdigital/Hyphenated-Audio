@@ -25,6 +25,8 @@ class JobOptions:
     make_midi: bool = True
     deess: str = "auto"                 # auto / on / off
     gate: str = "auto"
+    rvq: bool = True                    # remove AI codec (RVQ) artifacts
+    rvq_rate: float | None = None       # codec frame rate in Hz; None = detect
     residue: bool = True
     resonance: bool = True
     hiss: bool = False
@@ -42,6 +44,7 @@ class StemResult:
     midi: Path | None = None
     notes: int = 0
     steps: list[str] = field(default_factory=list)
+    rvq: dict = field(default_factory=dict)   # codec rate and before/after metrics, if that stage ran
 
 
 @dataclass
@@ -99,10 +102,13 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
 
         if opts.clean_audio:
             s = _settings_for(f.stem_type, separated, opts)
-            cleaned = match_loudness(clean(audio, SAMPLE_RATE, f.stem_type, s, log), audio)
+            info: dict = {}
+            cleaned = match_loudness(clean(audio, SAMPLE_RATE, f.stem_type, s, log, info), audio)
+            r.rvq = info
             r.cleaned = save_wav(job_dir / "cleaned" / f"{f.name}.wav", cleaned)
             r.removed = save_wav(job_dir / "removed" / f"{f.name}_removed.wav", audio - cleaned)
-            r.steps = [k for k, on in [("bleed gate", s.gate), ("hiss", s.hiss), ("shimmer", s.residue),
+            rvq_label = f"codec artifacts ({info['rvq_rate']:g} Hz)" if "rvq_rate" in info else "codec artifacts"
+            r.steps = [k for k, on in [(rvq_label, s.rvq), ("bleed gate", s.gate), ("hiss", s.hiss), ("shimmer", s.residue),
                                        ("de-ess", s.deess), ("resonance", s.resonance),
                                        ("plugins", bool(s.vst_paths))] if on]
             audio_for_midi, path_for_midi = cleaned, r.cleaned
@@ -144,6 +150,7 @@ def _settings_for(stem_type: str, separated: bool, opts: JobOptions) -> CleanSet
     if opts.gate != "auto":
         s.gate = opts.gate == "on"
     s.residue, s.resonance, s.hiss = opts.residue, opts.resonance and s.resonance, opts.hiss
+    s.rvq, s.rvq_rate = opts.rvq, opts.rvq_rate
     s.vst_paths = list(opts.vst_paths)
     return s
 
@@ -166,6 +173,22 @@ def _report(results: list[StemResult], tempo: float, opts: JobOptions) -> str:
     ]
     for r in results:
         lines.append(f"| {r.name} | {r.stem_type} | {', '.join(r.steps) or '—'} | {r.notes or '—'} |")
+    measured = [r for r in results if r.rvq.get("rvq_before")]
+    if measured:
+        lines += [
+            "",
+            "## AI codec artifacts (RVQ)",
+            "Lower is better. *Comb depth* is the codec frame-rate buzz; *frozen noise* is the static metallic floor.",
+            "",
+            "| Stem | Codec rate | Comb depth before → after | Frozen noise before → after |",
+            "|---|---|---|---|",
+        ]
+        for r in measured:
+            b, a = r.rvq["rvq_before"], r.rvq["rvq_after"]
+            how = "set by you" if opts.rvq_rate else "detected" if r.rvq.get("rvq_detected") else "default"
+            rate = f"{r.rvq['rvq_rate']:g} Hz ({how})"
+            lines.append(f"| {r.name} | {rate} | {b['comb_score']:.3f} → {a['comb_score']:.3f} "
+                         f"| {b['frozen_band_pct']:.3f} → {a['frozen_band_pct']:.3f} |")
     lines += [
         "",
         "## Folders",

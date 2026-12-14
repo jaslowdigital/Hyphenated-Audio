@@ -1,5 +1,8 @@
 """Cleanup stages, run in this order (structural first, tonal after):
 
+0. rvq              – remove neural-codec (RVQ) artifacts left by AI generators: frame-rate buzz,
+                      frozen metallic noise floor, pre-echo, smeared transients, fake air
+                      (engine from RVQ Artifact Remover, see stemforge/rvq)
 1. gap_gate         – pull down bleed between phrases (simple expander; a dedicated bleed remover does better)
 2. reduce_residue   – soften metallic / glassy / watery shimmer that rides on sustained notes
 3. de_ess           – tame splashy s / sh / t
@@ -26,6 +29,8 @@ HOP = 512
 @dataclass
 class CleanSettings:
     strength: float = 0.5          # 0..1 overall amount
+    rvq: bool = True
+    rvq_rate: float | None = None  # codec frame rate in Hz; None = detect per stem
     gate: bool = False
     residue: bool = True
     deess: bool = False
@@ -216,9 +221,17 @@ def _smooth_gain(g: np.ndarray, attack: int, release: int) -> np.ndarray:
 
 # ---------------------------------------------------------------- chain
 
-def clean(audio: np.ndarray, sr: int, stem_type: str, settings: CleanSettings, log=print) -> np.ndarray:
+def clean(audio: np.ndarray, sr: int, stem_type: str, settings: CleanSettings, log=print,
+          info: dict | None = None) -> np.ndarray:
+    """Run the enabled stages. If `info` is given it receives details such as the codec rate used."""
     s = settings.strength
     x = audio
+    if settings.rvq:
+        from .rvq import remove_rvq_artifacts
+        r = remove_rvq_artifacts(x, sr, stem_type, s, settings.rvq_rate, log)
+        x = r.audio
+        if info is not None:
+            info.update(rvq_rate=r.rate, rvq_detected=r.detected, rvq_before=r.before, rvq_after=r.after)
     if settings.gate:
         x = gap_gate(x, sr, s)
     if settings.hiss:
