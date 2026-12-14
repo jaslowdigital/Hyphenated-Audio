@@ -1,6 +1,6 @@
-# Run StemForge as a website:
-#   docker build -t stemforge .
-#   docker run -p 7860:7860 -e STEMFORGE_PASSWORD=choose-one -v "$PWD/output:/app/output" stemforge
+# Run Hyphenated-Audio as a website:
+#   docker build -t hyphenated-audio .
+#   docker run -p 7860:7860 -e STEMFORGE_PASSWORD=choose-one -v "$PWD/output:/app/output" hyphenated-audio
 FROM python:3.11-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libsndfile1 \

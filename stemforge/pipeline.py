@@ -6,13 +6,14 @@ import json
 import shutil
 import time
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from . import __version__
 from .audio_io import SAMPLE_RATE, load_audio, match_loudness, probe, save_wav
 from .clean import CleanSettings, clean, default_settings
 from .ingest import InputFile, collect_inputs
+from .knocks import detect_knocks, knock_audio
 from .separate import separate
 from .transcribe import estimate_tempo, transcribe, write_midi
 
@@ -31,6 +32,10 @@ class JobOptions:
     resonance: bool = True
     hiss: bool = False
     vst_paths: list[str] = field(default_factory=list)
+    output_format: str = "wav"          # wav / flac (both 24-bit)
+    drum_engine: str = "auto"           # auto (drum2midi if installed) / builtin / drum2midi
+    midi_vocals: bool = True            # False: keep vocals as audio only (words and rasp don't survive MIDI)
+    guitar_knocks: bool = True          # find body knocks on guitar stems: keep them out of the MIDI, save as audio
     stem_overrides: dict[str, str] = field(default_factory=dict)   # file name -> stem type
 
 
@@ -45,6 +50,12 @@ class StemResult:
     notes: int = 0
     steps: list[str] = field(default_factory=list)
     rvq: dict = field(default_factory=dict)   # codec rate and before/after metrics, if that stage ran
+    source: str = "upload"                    # upload / ai (ACE-Step generated) / knocks (split from a guitar)
+
+    @property
+    def final(self) -> Path:
+        """The version that goes in the fixed-tracks download."""
+        return self.cleaned or self.original
 
 
 @dataclass
@@ -54,11 +65,25 @@ class JobResult:
     report_md: str
     stems: list[StemResult]
     tempo: float
+    stems_zip: Path | None = None             # just the fixed tracks
+    opts: JobOptions = field(default_factory=JobOptions)
+    edits: list[dict] = field(default_factory=list)   # AI edits made after the job ran
+
+    def stem(self, name: str) -> StemResult:
+        for r in self.stems:
+            if r.name == name:
+                return r
+        raise KeyError(name)
 
 
 def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=print,
             progress=lambda frac, msg: None) -> JobResult:
     job_dir = out_root / time.strftime("job_%Y%m%d_%H%M%S")
+    n = 2
+    while job_dir.exists():
+        job_dir = out_root / (time.strftime("job_%Y%m%d_%H%M%S") + f"_{n}")
+        n += 1
+    ext = "." + (opts.output_format if opts.output_format in ("wav", "flac") else "wav")
     work = job_dir / "_work"
     inputs = collect_inputs(uploaded, work)
     if not inputs:
@@ -98,15 +123,15 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
         progress(base, f"Working on {f.name} ({f.stem_type})")
         audio = load_audio(f.path)
         r = StemResult(name=f.name, stem_type=f.stem_type,
-                       original=save_wav(job_dir / "original" / f"{f.name}.wav", audio))
+                       original=save_wav(job_dir / "original" / f"{f.name}{ext}", audio))
 
         if opts.clean_audio:
             s = _settings_for(f.stem_type, separated, opts)
             info: dict = {}
             cleaned = match_loudness(clean(audio, SAMPLE_RATE, f.stem_type, s, log, info), audio)
             r.rvq = info
-            r.cleaned = save_wav(job_dir / "cleaned" / f"{f.name}.wav", cleaned)
-            r.removed = save_wav(job_dir / "removed" / f"{f.name}_removed.wav", audio - cleaned)
+            r.cleaned = save_wav(job_dir / "cleaned" / f"{f.name}{ext}", cleaned)
+            r.removed = save_wav(job_dir / "removed" / f"{f.name}_removed{ext}", audio - cleaned)
             rvq_label = f"codec artifacts ({info['rvq_rate']:g} Hz)" if "rvq_rate" in info else "codec artifacts"
             r.steps = [k for k, on in [(rvq_label, s.rvq), ("bleed gate", s.gate), ("hiss", s.hiss), ("shimmer", s.residue),
                                        ("de-ess", s.deess), ("resonance", s.resonance),
@@ -115,32 +140,105 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
         else:
             audio_for_midi, path_for_midi = audio, r.original
 
-        if opts.make_midi:
+        knocks = None
+        knock_stem = None
+        if opts.guitar_knocks and f.stem_type == "guitar":
+            knocks = detect_knocks(audio_for_midi, SAMPLE_RATE)
+            if len(knocks):
+                knock_stem = StemResult(
+                    name=f"{f.name} knocks", stem_type="other", source="knocks",
+                    original=save_wav(job_dir / "cleaned" / f"{f.name} knocks{ext}",
+                                      knock_audio(audio_for_midi, SAMPLE_RATE, knocks)),
+                    steps=[f"{len(knocks)} body knocks split from {f.name}"])
+                r.steps.append(f"{len(knocks)} knocks kept out of MIDI")
+
+        if opts.make_midi and (opts.midi_vocals or f.stem_type != "vocals"):
             progress(base + 0.35 / len(stems), f"Writing MIDI for {f.name}")
-            inst = transcribe(path_for_midi, audio_for_midi, SAMPLE_RATE, f.stem_type, tempo, log)
+            inst = transcribe(path_for_midi, audio_for_midi, SAMPLE_RATE, f.stem_type, tempo, log,
+                              drum_engine=opts.drum_engine, knocks=knocks, name=f.name)
             if inst is not None and inst.notes:
                 inst.name = f.name
                 r.midi = write_midi([inst], tempo, job_dir / "midi" / f"{f.name}.mid")
                 r.notes = len(inst.notes)
                 midi_parts.append(inst)
         results.append(r)
+        if knock_stem:
+            results.append(knock_stem)
 
     if len(midi_parts) > 1:
         write_midi(midi_parts, tempo, job_dir / "midi" / "_all_stems.mid")
 
     (job_dir / "source_info.json").write_text(json.dumps(source_info, indent=2, default=str))
-    report = _report(results, tempo, opts)
-    (job_dir / "REPORT.md").write_text(report, encoding="utf-8")
-
-    progress(0.97, "Packing the ZIP")
     shutil.rmtree(work, ignore_errors=True)
-    zip_path = job_dir.with_suffix(".zip")
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        for p in sorted(job_dir.rglob("*")):
-            if p.is_file():
-                zf.write(p, p.relative_to(job_dir))
+    progress(0.97, "Packing the ZIPs")
+    job = JobResult(job_dir=job_dir, zip_path=job_dir.with_suffix(".zip"), report_md="", stems=results,
+                    tempo=tempo, opts=opts)
+    finish_job(job)
     progress(1.0, "Done")
-    return JobResult(job_dir=job_dir, zip_path=zip_path, report_md=report, stems=results, tempo=tempo)
+    return job
+
+
+# ---------------------------------------------------------------- saving, reloading, packing
+
+MANIFEST = "job.json"
+
+
+def finish_job(job: JobResult) -> JobResult:
+    """Write REPORT.md and job.json, then (re)build both ZIPs. Called after the job and after every AI edit."""
+    job.report_md = _report(job.stems, job.tempo, job.opts, job.edits)
+    (job.job_dir / "REPORT.md").write_text(job.report_md, encoding="utf-8")
+    _save_manifest(job)
+    job.zip_path = job.job_dir.with_suffix(".zip")
+    with zipfile.ZipFile(job.zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for p in sorted(job.job_dir.rglob("*")):
+            if p.is_file():
+                zf.write(p, p.relative_to(job.job_dir))
+    # The download most people want: one file per track, ready to drop into a DAW.
+    job.stems_zip = job.job_dir.parent / f"{job.job_dir.name}_fixed_tracks.zip"
+    with zipfile.ZipFile(job.stems_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        for r in job.stems:
+            if r.final and r.final.exists():
+                zf.write(r.final, f"{r.name}{r.final.suffix}")
+        midi_all = job.job_dir / "midi" / "_all_stems.mid"
+        if midi_all.exists():
+            zf.write(midi_all, "MIDI/_all_stems.mid")
+        for r in job.stems:
+            if r.midi and r.midi.exists():
+                zf.write(r.midi, f"MIDI/{r.midi.name}")
+    return job
+
+
+def _save_manifest(job: JobResult) -> None:
+    rel = lambda p: str(p.relative_to(job.job_dir)) if p else None
+    stems = []
+    for r in job.stems:
+        d = asdict(r)
+        for k in ("original", "cleaned", "removed", "midi"):
+            d[k] = rel(getattr(r, k))
+        stems.append(d)
+    data = {"stemforge": __version__, "tempo": job.tempo, "options": asdict(job.opts), "stems": stems,
+            "edits": job.edits}
+    (job.job_dir / MANIFEST).write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+
+
+def load_job(job_dir: str | Path) -> JobResult:
+    """Reopen a finished job (from its job.json), for example to make AI edits later."""
+    job_dir = Path(job_dir)
+    data = json.loads((job_dir / MANIFEST).read_text(encoding="utf-8"))
+    known = {f.name for f in fields(JobOptions)}
+    opts = JobOptions(**{k: v for k, v in data.get("options", {}).items() if k in known})
+    stems = []
+    for d in data["stems"]:
+        for k in ("original", "cleaned", "removed", "midi"):
+            d[k] = job_dir / d[k] if d.get(k) else None
+        stems.append(StemResult(**{k: v for k, v in d.items() if k in {f.name for f in fields(StemResult)}}))
+    job = JobResult(job_dir=job_dir, zip_path=job_dir.with_suffix(".zip"), report_md="", stems=stems,
+                    tempo=float(data["tempo"]), opts=opts, edits=data.get("edits", []))
+    stems_zip = job_dir.parent / f"{job_dir.name}_fixed_tracks.zip"
+    job.stems_zip = stems_zip if stems_zip.exists() else None
+    report = job_dir / "REPORT.md"
+    job.report_md = report.read_text(encoding="utf-8") if report.exists() else ""
+    return job
 
 
 def _settings_for(stem_type: str, separated: bool, opts: JobOptions) -> CleanSettings:
@@ -162,11 +260,11 @@ def _safe_probe(path: Path) -> dict:
         return {"error": str(e)}
 
 
-def _report(results: list[StemResult], tempo: float, opts: JobOptions) -> str:
+def _report(results: list[StemResult], tempo: float, opts: JobOptions, edits: list[dict] | None = None) -> str:
     lines = [
-        f"# StemForge report",
+        f"# Hyphenated-Audio report",
         "",
-        f"StemForge {__version__} · tempo estimate **{tempo:.1f} BPM** · cleanup strength **{int(opts.strength * 100)}%**",
+        f"Hyphenated-Audio {__version__} · tempo estimate **{tempo:.1f} BPM** · cleanup strength **{int(opts.strength * 100)}%**",
         "",
         "| Stem | Type | Cleanup | MIDI notes |",
         "|---|---|---|---|",
@@ -189,13 +287,29 @@ def _report(results: list[StemResult], tempo: float, opts: JobOptions) -> str:
             rate = f"{r.rvq['rvq_rate']:g} Hz ({how})"
             lines.append(f"| {r.name} | {rate} | {b['comb_score']:.3f} → {a['comb_score']:.3f} "
                          f"| {b['frozen_band_pct']:.3f} → {a['frozen_band_pct']:.3f} |")
+    if edits:
+        lines += [
+            "",
+            "## AI edits (ACE-Step)",
+            "",
+            "| Stem | What | Details | Result |",
+            "|---|---|---|---|",
+        ]
+        for e in edits:
+            lines.append(f"| {e.get('stem', '')} | {e.get('label', e.get('task', ''))} | {e.get('details', '') or '—'} "
+                         f"| {e.get('result', '')} |")
     lines += [
+        "",
+        "## Downloads",
+        "- `*_fixed_tracks.zip` – just the finished tracks, one file per stem, plus their MIDI",
+        "- `job_*.zip` – everything below, for checking and comparing",
         "",
         "## Folders",
         "- `cleaned/` – processed stems, loudness-matched to the originals",
         "- `removed/` – exactly what cleanup took out. Listen to it: you want fizz and hiss, not words or drum attack.",
-        "- `original/` – the input converted to 44.1 kHz WAV, for A/B comparison",
+        "- `original/` – the input converted to 44.1 kHz, 24-bit (WAV or FLAC), for A/B comparison",
         "- `midi/` – one MIDI file per stem, and `_all_stems.mid` with every part on its own track",
+        "- `ai/` – every take ACE-Step generated, kept or not; `history/` – versions an AI edit replaced",
         "- `source_info.json` – technical details and tags read from your input files",
         "",
         "## What this can't fix",

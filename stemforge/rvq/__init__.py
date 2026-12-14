@@ -1,4 +1,4 @@
-"""Neural-codec (RVQ) artifact removal for StemForge.
+"""Neural-codec (RVQ) artifact removal for Hyphenated-Audio.
 
 AI music generators (Suno, Udio, MusicGen, Stable Audio, YuE, ...) compress their output with
 Residual Vector Quantization codecs (EnCodec, SoundStream, DAC, X-Codec). Those codecs leave
@@ -7,7 +7,7 @@ ghost pre-echo before hits, smeared transients and artificial air.
 
 `engine.py` is vendored unchanged from RVQ Artifact Remover by leckminartor
 (https://github.com/leckminartor/rvq-artifact-remover, v0.3.13, commit eed2467, MIT licence, see
-LICENSE in this folder). This module adapts it to StemForge's stems: it picks per-stem settings the
+LICENSE in this folder). This module adapts it to Hyphenated-Audio's stems: it picks per-stem settings the
 same way that project's neural stage does after Demucs separation, and detects the codec frame rate.
 """
 

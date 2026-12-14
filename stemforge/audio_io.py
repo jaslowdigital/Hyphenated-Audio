@@ -1,4 +1,4 @@
-"""Reading, converting and writing audio. Everything inside StemForge is float32, shape (channels, samples)."""
+"""Reading, converting and writing audio. Everything inside Hyphenated-Audio is float32, shape (channels, samples)."""
 
 from __future__ import annotations
 
@@ -64,10 +64,15 @@ def probe(path: str | Path) -> dict:
     return json.loads(subprocess.run(cmd, capture_output=True, check=True, text=True).stdout)
 
 
+OUTPUT_FORMATS = ("wav", "flac")
+
+
 def save_wav(path: str | Path, audio: np.ndarray, sr: int = SAMPLE_RATE) -> Path:
+    """Write 24-bit audio. The file type follows the extension: .wav or .flac (lossless, about half the size)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(path), np.clip(audio, -1.0, 1.0).T, sr, subtype="PCM_24")
+    fmt = "FLAC" if path.suffix.lower() == ".flac" else "WAV"
+    sf.write(str(path), np.clip(audio, -1.0, 1.0).T, sr, format=fmt, subtype="PCM_24")
     return path
 
 
