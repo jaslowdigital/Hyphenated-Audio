@@ -23,6 +23,7 @@ from stemforge.acestep import (REPLACES_STEM, TASK_HELP, TASKS, TRACK_NAMES, Ace
                                AceStepRequest, status_text)
 from stemforge import drum2midi_engine, intrect, recipes, voicecheck
 from stemforge.helptext import full_guide, section_md
+from stemforge import ui_theme
 from stemforge.ingest import STEM_TYPES, collect_inputs
 from stemforge.pipeline import JobOptions, load_job, run_job
 from stemforge.separate import available_backend
@@ -42,35 +43,32 @@ CODEC_RATES = {
     "12.5 Hz": 12.5,
 }
 
-CSS = """
-#title h1 {margin-bottom: 0}
-#title p {margin-top: .25rem}
-.big-btn {font-size: 1.1rem !important; min-height: 52px}
-.small-note {opacity: .75; font-size: .9rem}
-.step-note {opacity: .8; font-size: .92rem; margin: -.25rem 0 .5rem}
-#dropzone {border: 2px dashed var(--color-accent); border-radius: 12px; padding: 8px 10px 10px;
-           margin: 4px 0 10px; background: var(--color-accent-soft)}
-#drop-title h3 {margin: 2px 4px 6px}
-.info-btn {border: none !important; box-shadow: none !important; background: transparent !important}
-.info-btn > button {font-size: .9rem; opacity: .85; padding: 4px 8px !important}
-.info-btn td, .info-btn th, .prose td, .prose th {word-break: normal !important; overflow-wrap: normal !important;
-                                                   hyphens: none !important}
-.info-btn td:first-child, .prose td:first-child {min-width: 8.5em}
-"""
+CSS = ui_theme.CSS
 
 
 # ---------------------------------------------------------------- helpers
 
+def neon_status(md: str) -> str:
+    """Colour the bold states in a status line: green when it's ready, amber when something's missing."""
+    import re
+
+    def tag(m):
+        word = m.group(1)
+        missing = any(w in word.lower() for w in ("not ", "no model", "starting"))
+        return f"<span class='{'st-off' if missing else 'st-ok'}'>{word}</span>"
+    return re.sub(r"\*\*(.+?)\*\*", tag, md)
+
+
 def status_chips() -> str:
     sep = available_backend()
-    return " · ".join([
+    return neon_status(" · ".join([
         f"Stem splitting: **{sep}**" if sep else "Stem splitting: **not installed**",
         "MIDI (Basic Pitch): **ready**" if basic_pitch_available() else "MIDI for melodic parts: **not installed**",
         "Drum MIDI: **drum2midi**" if drum2midi_engine.available() else "Drum MIDI: built-in",
         *([intrect.status()] if intrect.status() else []),
         *([voicecheck.status()] if voicecheck.status() else []),
         status_text(),
-    ])
+    ]))
 
 
 def _paths(files) -> list[str]:
@@ -187,7 +185,7 @@ def pick_stem(name, job_dir):
 def check_connection(url, key):
     client = AceStepClient(url or None, key or None)
     models = client.models()
-    text = status_text(client)
+    text = neon_status(status_text(client))
     return text, gr.update(choices=["Server default"] + models, value="Server default")
 
 
@@ -299,10 +297,10 @@ def build_ui() -> gr.Blocks:
         takes_state = gr.State([])       # downloaded ACE-Step takes
         req_state = gr.State(None)       # the request that made them
 
-        gr.Markdown(f"# 🎛️ Hyphenated-Audio\nFix AI-generated songs and stems, turn them into MIDI, and repair sections with "
+        gr.Markdown(f"# Hyphenated-Audio\nFix AI-generated songs and stems, turn them into MIDI, and repair sections with "
                     f"ACE-Step, all on your own computer. <span class='small-note'>v{__version__}</span>",
                     elem_id="title")
-        chips = gr.Markdown(status_chips(), elem_classes="small-note")
+        chips = gr.Markdown(status_chips(), elem_classes="small-note", elem_id="chips")
 
         # ------------------------------------------------ drop zone, above everything
         with gr.Column(elem_id="dropzone"):
@@ -426,7 +424,7 @@ def build_ui() -> gr.Blocks:
             # ======================================================= 2 · AI studio
             with gr.Tab("2 · AI Studio (ACE-Step)", id="studio"):
                 with gr.Row():
-                    conn = gr.Markdown(status_text())
+                    conn = gr.Markdown(neon_status(status_text()), elem_id="conn")
                 with gr.Accordion("Connection", open=False):
                     with gr.Row():
                         ace_url = gr.Textbox(value=AceStepClient().url, label="ACE-Step server",
@@ -600,7 +598,7 @@ def main():
 
     build_ui().queue(default_concurrency_limit=1).launch(
         server_name=args.host, server_port=args.port, inbrowser=not args.no_browser, auth=auth,
-        allowed_paths=[str(OUT_ROOT)], theme=gr.themes.Soft(primary_hue="violet"), css=CSS,
+        allowed_paths=[str(OUT_ROOT)], theme=ui_theme.theme(), css=CSS,
         max_file_size="2gb",
     )
 

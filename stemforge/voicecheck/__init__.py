@@ -56,7 +56,7 @@ def status() -> str:
         return "Voice check: **ready**"
     if not torch_available():
         return ""                              # most installs: say nothing rather than nag
-    return "Voice check: no model file (see README)"
+    return "Voice check: **no model file** (see README)"
 
 
 def _load(path: Path | None = None):
