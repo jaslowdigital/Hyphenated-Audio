@@ -262,9 +262,9 @@ def _safe_probe(path: Path) -> dict:
 
 def _report(results: list[StemResult], tempo: float, opts: JobOptions, edits: list[dict] | None = None) -> str:
     lines = [
-        f"# StemForge report",
+        f"# Hyphenated-Audio report",
         "",
-        f"StemForge {__version__} · tempo estimate **{tempo:.1f} BPM** · cleanup strength **{int(opts.strength * 100)}%**",
+        f"Hyphenated-Audio {__version__} · tempo estimate **{tempo:.1f} BPM** · cleanup strength **{int(opts.strength * 100)}%**",
         "",
         "| Stem | Type | Cleanup | MIDI notes |",
         "|---|---|---|---|",

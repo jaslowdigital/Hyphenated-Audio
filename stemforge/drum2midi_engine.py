@@ -2,13 +2,13 @@
 
 drum2midi turns a drum stem into a full General MIDI kit (kick, snare, three toms, closed / pedal / open hi-hat,
 crash, ride, ghost notes, velocities). It needs PyTorch, ADTOF-pytorch and a ~400 MB drum separator, so it lives in
-its own folder with its own Python, and StemForge runs it as a separate program. Without it, StemForge's built-in
+its own folder with its own Python, and Hyphenated-Audio runs it as a separate program. Without it, Hyphenated-Audio's built-in
 kick / snare / hi-hat detector is used.
 
 Licence note, from drum2midi's THIRD-PARTY-NOTICES: its code is MIT, but the models it downloads by default
 (ADTOF, CC BY-NC-SA) are non-commercial, so the assembled pipeline is for non-commercial use.
 
-Where StemForge looks: $STEMFORGE_DRUM2MIDI (the drum2midi folder), then ./drum2midi next to StemForge.
+Where Hyphenated-Audio looks: $STEMFORGE_DRUM2MIDI (the drum2midi folder), then ./drum2midi next to Hyphenated-Audio.
 """
 
 from __future__ import annotations

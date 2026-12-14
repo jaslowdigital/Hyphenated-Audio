@@ -1,13 +1,13 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Install drum2midi for StemForge
+title Install drum2midi for Hyphenated-Audio
 
 REM drum2midi (https://github.com/miraer/drum2midi) turns drum stems into a full General MIDI kit.
-REM It gets its own folder and its own Python environment; StemForge finds it in .\drum2midi.
+REM It gets its own folder and its own Python environment; Hyphenated-Audio finds it in .\drum2midi.
 
 echo.
-echo  ==== drum2midi for StemForge ====
+echo  ==== drum2midi for Hyphenated-Audio ====
 echo.
 echo  drum2midi's code is MIT licensed, but the drum models it downloads (ADTOF and others)
 echo  are licensed for NON-COMMERCIAL use only. Read its THIRD-PARTY-NOTICES.md for details.
@@ -47,7 +47,7 @@ if not exist ".venv\Scripts\python.exe" (
   exit /b 1
 )
 
-REM --no-render: StemForge doesn't need drum2midi's playback tools (FluidSynth + soundfont).
+REM --no-render: Hyphenated-Audio doesn't need drum2midi's playback tools (FluidSynth + soundfont).
 .venv\Scripts\python.exe setup_env.py --no-render
 if errorlevel 1 (
   echo.
@@ -57,7 +57,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo  drum2midi is installed. StemForge will use it for drum stems (MIDI options: "Auto").
+echo  drum2midi is installed. Hyphenated-Audio will use it for drum stems (MIDI options: "Auto").
 echo  NVIDIA GPU? Install a CUDA build of torch into drum2midi\.venv for much faster conversion:
 echo  see "NVIDIA" in drum2midi's README.
 echo.

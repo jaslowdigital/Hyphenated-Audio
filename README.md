@@ -1,8 +1,8 @@
-# 🎛️ StemForge
+# 🎛️ Hyphenated-Audio
 
 Fix AI-generated songs and stems, turn them into MIDI, and repair bad sections with AI, privately on your own computer.
 
-Drop in a song, a set of stems, or a ZIP folder (WAV, FLAC, MP3, AIFF, OGG, M4A). StemForge:
+Drop in a song, a set of stems, or a ZIP folder (WAV, FLAC, MP3, AIFF, OGG, M4A). Hyphenated-Audio:
 
 1. **Splits full songs** into vocals / drums / bass / other (optional install)
 2. **Cleans each stem** in the right order:
@@ -24,9 +24,9 @@ Drop in a song, a set of stems, or a ZIP folder (WAV, FLAC, MP3, AIFF, OGG, M4A)
    - **add a new instrument** that fits the music, **extract one instrument**, or **add a backing band** to a single track
 6. **Downloads it all together**: *Fixed tracks* (one FLAC or WAV per track, plus MIDI) and *Everything* (originals, what was removed, every AI take, the report). Both update every time you keep an AI take.
 
-![StemForge: Fix tracks](docs/screenshot.png)
+![Hyphenated-Audio: Fix tracks](docs/screenshot.png)
 
-![StemForge: AI Studio](docs/ai-studio.png)
+![Hyphenated-Audio: AI Studio](docs/ai-studio.png)
 
 Everything runs locally. Nothing is uploaded anywhere, and usage analytics are turned off. AI Studio talks only to the ACE-Step server you start yourself.
 
@@ -37,12 +37,12 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 ### Windows
 1. Install **Python 3.11** from [python.org](https://www.python.org/downloads/). On the first screen, tick **"Add python.exe to PATH"**.
 2. Download this repo (green **Code** button → **Download ZIP**, then unzip it), or `git clone` it.
-3. Double-click **`StemForge.bat`**. The first run installs everything (5–15 minutes). After that, it opens in your browser in a few seconds.
+3. Double-click **`Hyphenated-Audio.bat`**. The first run installs everything (5–15 minutes). After that, it opens in your browser in a few seconds.
 
 ### Mac
 1. Install Python 3.11 from [python.org](https://www.python.org/downloads/), or run `brew install python@3.11 ffmpeg`.
 2. Download or clone this repo.
-3. Double-click **`StemForge.command`**. If macOS blocks it, right-click → Open. You can also run `./start.sh` in Terminal.
+3. Double-click **`Hyphenated-Audio.command`**. If macOS blocks it, right-click → Open. You can also run `./start.sh` in Terminal.
 
 ### Linux
 ```bash
@@ -58,13 +58,13 @@ ACE-Step is a separate music model. It runs best on an NVIDIA GPU (4 GB of video
 - **Windows:** double-click **`Start ACE-Step.bat`**
 - **Mac / Linux:** run **`./start_acestep.sh`**
 
-The first run downloads ACE-Step into an `ace-step` folder next to StemForge and starts its API server at `http://127.0.0.1:8001`. Keep that window open, start StemForge as usual, and open the **AI Studio** tab. Already running ACE-Step elsewhere? Enter its address under **Connection**, or set `STEMFORGE_ACESTEP_URL` (and `STEMFORGE_ACESTEP_KEY` if it has an API key).
+The first run downloads ACE-Step into an `ace-step` folder next to Hyphenated-Audio and starts its API server at `http://127.0.0.1:8001`. Keep that window open, start Hyphenated-Audio as usual, and open the **AI Studio** tab. Already running ACE-Step elsewhere? Enter its address under **Connection**, or set `STEMFORGE_ACESTEP_URL` (and `STEMFORGE_ACESTEP_KEY` if it has an API key).
 
 *Fix a section* and *Re-render* work with the default turbo model. *Extract one instrument* and *Add a backing band* need a base model on the server (`acestep-v15-base` or `acestep-v15-xl-base`, see ACE-Step's docs).
 
 ### Drum MIDI with drum2midi (optional)
 
-[drum2midi](https://github.com/miraer/drum2midi) turns a drum stem into a full kit: kick, snare, three toms, closed / pedal / open hi-hat, crash, ride and ghost notes, with velocities. StemForge uses it for every drum stem once it's installed, and falls back to its built-in detector if it isn't (or if a conversion fails).
+[drum2midi](https://github.com/miraer/drum2midi) turns a drum stem into a full kit: kick, snare, three toms, closed / pedal / open hi-hat, crash, ride and ghost notes, with velocities. Hyphenated-Audio uses it for every drum stem once it's installed, and falls back to its built-in detector if it isn't (or if a conversion fails).
 
 - **Windows:** double-click **`Install drum2midi.bat`**
 - **Mac / Linux:** run **`./install_drum2midi.sh`** (Linux needs `build-essential` and `python3-dev` first)
@@ -88,7 +88,7 @@ It installs into a `drum2midi` folder with its own Python (about 3 GB with PyTor
 .venv/bin/python cli.py guitar.wav "upright bass.wav" vocals.wav --midi-only --no-vocal-midi
 ```
 
-`--drums builtin|drum2midi` picks the drum engine and `--no-knocks` turns off the guitar knock filter. Basic Pitch's own command also works in StemForge's environment, if you want its raw output: `.venv/bin/basic-pitch midi guitar.wav bass.wav` (make the `midi` folder first).
+`--drums builtin|drum2midi` picks the drum engine and `--no-knocks` turns off the guitar knock filter. Basic Pitch's own command also works in Hyphenated-Audio's environment, if you want its raw output: `.venv/bin/basic-pitch midi guitar.wav bass.wav` (make the `midi` folder first).
 
 ---
 
@@ -121,7 +121,7 @@ Processing is CPU/GPU heavy, so for a public site use a machine with a GPU and k
 - **Check each file's type** in the table before you press Process. The guess comes from the file name (`Lead Vocals.wav` → vocals).
 - **Cleanup strength around 40–60** is a good start. Then listen to **"What was removed"**: it should sound like fizz and hiss. If you hear words, breaths or drum hits in it, lower the strength.
 - Before/After are **loudness-matched**, so you're comparing tone, not volume.
-- **Fixing a section with AI:** set the start and end a little wider than the problem, describe the sound, and put the corrected words in *Lyrics*. Generate 2–4 takes and keep the best. Only that section changes: StemForge splices it in with short crossfades and keeps the replaced version in `history/`.
+- **Fixing a section with AI:** set the start and end a little wider than the problem, describe the sound, and put the corrected words in *Lyrics*. Generate 2–4 takes and keep the best. Only that section changes: Hyphenated-Audio splices it in with short crossfades and keeps the replaced version in `history/`.
 - **AI codec artifact removal** is on by default and runs first. It measures before it changes anything, so it does little to audio that isn't AI-generated. Leave the codec frame rate on **Auto-detect**: the report shows which rate it found and how much buzz and frozen noise were removed from each stem. Turn it off under **Advanced** if a stem starts sounding dull at the top.
 
 ### MIDI for acoustic tracks
@@ -129,13 +129,13 @@ Processing is CPU/GPU heavy, so for a public site use a machine with a GPU and k
 - **Convert each instrument from its own stem**: the guitar and the upright bass separately. Name the files after the instrument (`Upright Bass.wav`, `Acoustic Guitar.flac`) and each MIDI file gets a matching General MIDI sound, ready for your own sampled instruments.
 - **Keep the original vocal** for the words and the rasp: switch off *Make MIDI for vocals* (or use `--no-vocal-midi`). The vocal still comes back cleaned in the download.
 - **Guitar body knocks**: with the knock filter on (the default), a knock that cuts a ringing note gets the note joined back up, and stray false notes at knocks are dropped. The knocks themselves come out as `<guitar> knocks`, so you keep their sound as audio. It's tuned to keep real notes, so listen around the hits anyway.
-- **Prefer a desktop app?** [Skynr MIDI](https://github.com/skynrlabs/SkynrMidi) (paid, closed source; Windows, Mac and Linux) also uses Basic Pitch and takes drag-and-drop stems. StemForge's *Fixed tracks* download drops straight into it.
+- **Prefer a desktop app?** [Skynr MIDI](https://github.com/skynrlabs/SkynrMidi) (paid, closed source; Windows, Mac and Linux) also uses Basic Pitch and takes drag-and-drop stems. Hyphenated-Audio's *Fixed tracks* download drops straight into it.
 
 ### What it can't do
 - **Fix performances with cleanup alone.** Slurred or wrong words, pitch wobble and timing drift need to be regenerated (AI Studio's *Fix a section* is made for that) or re-recorded. Songs that lose their structure usually need a new generation.
 - **Make perfect MIDI.** Expect to fix some notes. Vocals become a melody line without lyrics, and MIDI is notes only, so you choose the instruments in your DAW.
 - **Restore lost detail.** It reduces artifacts, it doesn't invent the missing original.
-- **Remove AI watermarks, content credentials (C2PA) or AI-origin tags.** That's a deliberate choice: those labels tell platforms and listeners how a track was made, and StemForge doesn't remove them. Most distributors, including Spotify and Deezer, ask you to disclose AI-generated material. A track you rebuild from the MIDI with your own instruments and vocals is your own performance, so describe what you made accurately when you release it.
+- **Remove AI watermarks, content credentials (C2PA) or AI-origin tags.** That's a deliberate choice: those labels tell platforms and listeners how a track was made, and Hyphenated-Audio doesn't remove them. Most distributors, including Spotify and Deezer, ask you to disclose AI-generated material. A track you rebuild from the MIDI with your own instruments and vocals is your own performance, so describe what you made accurately when you release it.
 
 ---
 
@@ -187,7 +187,7 @@ tests/                  synthetic-audio tests, plus a fake ACE-Step server (pyth
 | Very slow | Splitting full songs is the slow step. Upload stems, or use an NVIDIA GPU |
 | Port 7860 busy | `python app.py --port 7870` |
 | Drum MIDI only has kick, snare and hi-hat | That's the built-in detector. Install drum2midi for the full kit |
-| drum2midi failed | StemForge falls back to the built-in detector and logs drum2midi's last lines. Check its setup with `drum2midi/.venv/bin/python drum2midi/setup_env.py --check` (Windows: `drum2midi\.venv\Scripts\python.exe`) |
+| drum2midi failed | Hyphenated-Audio falls back to the built-in detector and logs drum2midi's last lines. Check its setup with `drum2midi/.venv/bin/python drum2midi/setup_env.py --check` (Windows: `drum2midi\.venv\Scripts\python.exe`) |
 | False notes around guitar knocks | Make sure the stem's type is **guitar** and *Guitar body knocks* is on |
 | AI Studio says "not connected" | Start ACE-Step (`Start ACE-Step.bat` / `./start_acestep.sh`), wait until it says the API is running, then press **Check connection** |
 | ACE-Step job failed | The first job loads the models and can take minutes. *Extract* and *Add a backing band* need a base model on the server. See ACE-Step's [GPU troubleshooting](https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/GPU_TROUBLESHOOTING.md) |

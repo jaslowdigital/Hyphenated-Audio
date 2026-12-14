@@ -1,10 +1,10 @@
 services:
-  stemforge:
+  hyphenated-audio:
     build: .
     ports:
       - "7860:7860"
     environment:
-      STEMFORGE_USER: stemforge
+      STEMFORGE_USER: hyphenated-audio
       STEMFORGE_PASSWORD: change-me      # required when the site is reachable from other computers
       STEMFORGE_ACESTEP_URL: http://acestep:8001   # used when the AI Studio service below is running
     volumes:

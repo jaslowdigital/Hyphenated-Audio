@@ -1,4 +1,4 @@
-"""StemForge web interface. Run:  python app.py   then open http://127.0.0.1:7860
+"""Hyphenated-Audio web interface. Run:  python app.py   then open http://127.0.0.1:7860
 
 Two tabs:
   1 · Fix tracks   upload a song, stems or a ZIP (WAV/FLAC/...), clean them, get MIDI, download everything together
@@ -264,12 +264,12 @@ def keep_selected(job_dir, stem, take_label, take_paths, req_dict, mode, new_nam
 # ---------------------------------------------------------------- layout
 
 def build_ui() -> gr.Blocks:
-    with gr.Blocks(title="StemForge", analytics_enabled=False) as demo:
+    with gr.Blocks(title="Hyphenated-Audio", analytics_enabled=False) as demo:
         job_state = gr.State(None)       # job folder of the current job
         takes_state = gr.State([])       # downloaded ACE-Step takes
         req_state = gr.State(None)       # the request that made them
 
-        gr.Markdown(f"# 🎛️ StemForge\nFix AI-generated songs and stems, turn them into MIDI, and repair sections with "
+        gr.Markdown(f"# 🎛️ Hyphenated-Audio\nFix AI-generated songs and stems, turn them into MIDI, and repair sections with "
                     f"ACE-Step, all on your own computer. <span class='small-note'>v{__version__}</span>",
                     elem_id="title")
         chips = gr.Markdown(status_chips(), elem_classes="small-note")
@@ -427,7 +427,7 @@ HELP = """
 ## How it works
 
 1. **Fix tracks.** Drop a full song, a set of stems, or a ZIP of them. WAV, FLAC, MP3, AIFF, OGG and M4A all work.
-   StemForge splits full songs, removes AI codec artifacts, bleed, shimmer, harsh esses and ringing, and makes MIDI.
+   Hyphenated-Audio splits full songs, removes AI codec artifacts, bleed, shimmer, harsh esses and ringing, and makes MIDI.
 2. **Listen.** *Before* and *After* are loudness-matched. *What was removed* should sound like fizz, not music.
 3. **Repair with AI (optional).** In **AI Studio**, pick a track and let ACE-Step regenerate a bad section (a slurred
    word, a glitch), re-render the track, add a new instrument, or pull one out. Generate a few takes, keep the best.
@@ -450,7 +450,7 @@ HELP = """
 
 [drum2midi](https://github.com/miraer/drum2midi) writes a full General MIDI kit from a drum stem: kick, snare,
 three toms, closed / pedal / open hi-hat, crash, ride and ghost notes, with velocities. Install it with
-**`Install drum2midi.bat`** (Windows) or **`./install_drum2midi.sh`** (Mac / Linux); StemForge then uses it for
+**`Install drum2midi.bat`** (Windows) or **`./install_drum2midi.sh`** (Mac / Linux); Hyphenated-Audio then uses it for
 every drum stem. It's much slower than the built-in detector, especially without a GPU.
 Its code is MIT, but **the models it downloads are for non-commercial use only** (see its licence notes).
 
@@ -460,10 +460,10 @@ ACE-Step 1.5 is a separate, free music model ([ACE-Music/ACE-Step-1.5](https://g
 It runs best on an NVIDIA GPU (4 GB of video memory is enough for the turbo model) and downloads its models on
 first use.
 
-- **Windows:** double-click **`Start ACE-Step.bat`** in the StemForge folder.
+- **Windows:** double-click **`Start ACE-Step.bat`** in the Hyphenated-Audio folder.
 - **Mac / Linux:** run **`./start_acestep.sh`**.
 
-The first run downloads ACE-Step into an `ace-step` folder next to StemForge, then starts its API server at
+The first run downloads ACE-Step into an `ace-step` folder next to Hyphenated-Audio, then starts its API server at
 `http://127.0.0.1:8001`. Leave that window open, come back here and press **Check connection**.
 Already running ACE-Step somewhere else? Put its address in **Connection**, or set `STEMFORGE_ACESTEP_URL`.
 
@@ -473,14 +473,14 @@ Already running ACE-Step somewhere else? Put its address in **Connection**, or s
 ## Tips
 
 - For a section fix, set the start and end a little wider than the problem, and put the corrected words in
-  *Lyrics*. Only that section changes: StemForge splices it back in with short crossfades.
+  *Lyrics*. Only that section changes: Hyphenated-Audio splices it back in with short crossfades.
 - Generate 2–4 takes and keep the best one. Nothing changes in your job until you press **Keep this take**.
 - Replaced versions are kept in the job's `history/` folder, so you can always go back.
 """
 
 
 def main():
-    ap = argparse.ArgumentParser(description="StemForge web interface")
+    ap = argparse.ArgumentParser(description="Hyphenated-Audio web interface")
     ap.add_argument("--host", default=os.environ.get("STEMFORGE_HOST", "127.0.0.1"),
                     help="127.0.0.1 = only this computer; 0.0.0.0 = your network / server")
     ap.add_argument("--port", type=int, default=int(os.environ.get("STEMFORGE_PORT", 7860)))
@@ -489,9 +489,9 @@ def main():
 
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
     pw = os.environ.get("STEMFORGE_PASSWORD")
-    auth = (os.environ.get("STEMFORGE_USER", "stemforge"), pw) if pw else None
+    auth = (os.environ.get("STEMFORGE_USER", "hyphenated-audio"), pw) if pw else None
     if args.host != "127.0.0.1" and not auth:
-        print("WARNING: StemForge is reachable from other machines with no password. Set STEMFORGE_PASSWORD.")
+        print("WARNING: Hyphenated-Audio is reachable from other machines with no password. Set STEMFORGE_PASSWORD.")
 
     build_ui().queue(default_concurrency_limit=1).launch(
         server_name=args.host, server_port=args.port, inbrowser=not args.no_browser, auth=auth,

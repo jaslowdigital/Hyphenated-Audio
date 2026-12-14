@@ -1,4 +1,4 @@
-"""Reading, converting and writing audio. Everything inside StemForge is float32, shape (channels, samples)."""
+"""Reading, converting and writing audio. Everything inside Hyphenated-Audio is float32, shape (channels, samples)."""
 
 from __future__ import annotations
 

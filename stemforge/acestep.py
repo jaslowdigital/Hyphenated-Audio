@@ -1,10 +1,10 @@
 """Talk to an ACE-Step 1.5 server (https://github.com/ACE-Music/ACE-Step-1.5, MIT) to fix tracks with AI.
 
 ACE-Step is a music generation model. It needs a GPU and several GB of model files, so it runs as its own
-program (its REST API server, port 8001 by default) and StemForge connects to it over HTTP, on this computer or
-on your network. Nothing goes to the internet unless you point StemForge at a server there.
+program (its REST API server, port 8001 by default) and Hyphenated-Audio connects to it over HTTP, on this computer or
+on your network. Nothing goes to the internet unless you point Hyphenated-Audio at a server there.
 
-What StemForge uses it for, on one stem or song at a time:
+What Hyphenated-Audio uses it for, on one stem or song at a time:
 
 - repaint   regenerate a section (a slurred word, a glitch, a bad bar) and keep the rest of the track
 - cover     re-render the whole track through the model, keeping its melody and structure
@@ -28,7 +28,7 @@ import httpx
 
 DEFAULT_URL = "http://127.0.0.1:8001"
 
-# What each task is called in StemForge, and what ACE-Step calls it.
+# What each task is called in Hyphenated-Audio, and what ACE-Step calls it.
 TASKS = {
     "Fix a section": "repaint",
     "Re-render the whole track": "cover",

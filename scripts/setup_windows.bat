@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableDelayedExpansion
 cd /d "%~dp0\.."
-title StemForge setup
+title Hyphenated-Audio setup
 
 echo.
-echo  ==== StemForge setup ====
+echo  ==== Hyphenated-Audio setup ====
 echo.
 
 where py >nul 2>nul && (set "PY=py -3") || (set "PY=python")
@@ -38,6 +38,6 @@ if /i "%SEP%"=="y" (
 )
 
 echo.
-echo  Setup finished. Double-click "StemForge.bat" to start.
+echo  Setup finished. Double-click "Hyphenated-Audio.bat" to start.
 echo  Optional: for AI Studio, double-click "Start ACE-Step.bat" (needs an NVIDIA GPU, large download).
 pause
