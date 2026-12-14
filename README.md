@@ -6,6 +6,7 @@ Drop in a song, a set of stems, or a ZIP folder (WAV, FLAC, MP3, AIFF, OGG, M4A)
 
 1. **Splits full songs** into vocals / drums / bass / other (optional install)
 2. **Cleans each stem** in the right order:
+   - removes **AI codec (RVQ) artifacts**: the frame-rate buzz, frozen metallic noise floor, pre-echo, smeared drum hits and fake "air" that the codecs inside Suno, Udio, MusicGen and similar tools leave behind (engine from [RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover))
    - quiets bleed in the gaps between phrases
    - reduces metallic / glassy / watery **shimmer**
    - **de-esses** harsh s / sh / t on vocals
@@ -43,6 +44,8 @@ During setup you'll be asked whether to install **stem splitting**. Say yes if y
 ```bash
 .venv/bin/python cli.py "My Song.wav" --strength 40
 .venv/bin/python cli.py stems.zip --no-midi --vst "/Library/Audio/Plug-Ins/VST3/Some.vst3"
+.venv/bin/python cli.py "My Song.wav" --codec-rate 75     # force the EnCodec frame rate
+.venv/bin/python cli.py "My Song.wav" --no-rvq            # skip AI codec artifact removal
 ```
 
 ---
@@ -70,6 +73,7 @@ Processing is CPU/GPU heavy, so for a public site use a machine with a GPU and k
 - **Check each file's type** in the table before you press Process. The guess comes from the file name (`Lead Vocals.wav` → vocals).
 - **Cleanup strength around 40–60** is a good start. Then listen to **"What was removed"**: it should sound like fizz and hiss. If you hear words, breaths or drum hits in it, lower the strength.
 - Before/After are **loudness-matched**, so you're comparing tone, not volume.
+- **AI codec artifact removal** is on by default and runs first. It measures before it changes anything, so it does little to audio that isn't AI-generated. Leave the codec frame rate on **Auto-detect**: the report shows which rate it found and how much buzz and frozen noise were removed from each stem. Turn it off under **Advanced** if a stem starts sounding dull at the top.
 
 ### What it can't do
 - **Fix performances.** Slurred or wrong words, pitch wobble, timing drift and songs that lose their structure need to be regenerated or re-recorded.
@@ -99,7 +103,8 @@ cli.py                  command-line interface
 stemforge/
   ingest.py             files, ZIP extraction, stem-type guessing
   separate.py           stem splitting (audio-separator / Demucs)
-  clean.py              gap gate, shimmer reduction, de-esser, resonance, VST hosting
+  clean.py              cleanup chain: AI codec artifacts, gap gate, shimmer, de-esser, resonance, VST hosting
+  rvq/                  AI codec (RVQ) artifact removal, engine from RVQ Artifact Remover (MIT)
   transcribe.py         Basic Pitch + drum transcription, tempo
   pipeline.py           runs a job, writes the report and ZIP
 tests/                  end-to-end test on synthetic audio (python -m pytest)
@@ -117,6 +122,6 @@ tests/                  end-to-end test on synthetic audio (python -m pytest)
 
 ## Credits
 
-[Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify, Apache-2.0) · [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) · [Demucs](https://github.com/facebookresearch/demucs) · [Pedalboard](https://github.com/spotify/pedalboard) · [Gradio](https://gradio.app) · [librosa](https://librosa.org)
+[RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover) (leckminartor, MIT; its engine is included in `stemforge/rvq/` with its licence) · [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify, Apache-2.0) · [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) · [Demucs](https://github.com/facebookresearch/demucs) · [Pedalboard](https://github.com/spotify/pedalboard) · [Gradio](https://gradio.app) · [librosa](https://librosa.org)
 
 MIT licensed. See [LICENSE](LICENSE).
