@@ -34,6 +34,8 @@ def main():
                     help="codec frame rate in Hz, e.g. 75 for EnCodec (default: detect)")
     ap.add_argument("--vst", action="append", default=[], help="path to a VST3/AU plugin (repeatable)")
     c = ap.add_argument_group("cleanup stages")
+    c.add_argument("--deshimmer", choices=["off", "auto", "factory"], default=None,
+                   help="run Deshimmer (if installed): auto = settings from its own analysis (default: the recipe's)")
     c.add_argument("--no-declick", action="store_true", help="don't look for Suno's clicks / ticks")
     c.add_argument("--no-bleed", action="store_true", help="don't remove bleed between stems of one song")
     c.add_argument("--bleed-strength", type=int, default=None, help="0-100")
@@ -92,7 +94,8 @@ def main():
     opts = JobOptions(strength=pct(a.strength, r["strength"]), split_mixes=not a.no_split,
                       clean_audio=not a.no_clean, make_midi=not a.no_midi, vst_paths=a.vst,
                       rvq=r["rvq"] and not a.no_rvq, rvq_rate=a.codec_rate, output_format=a.format,
-                      declick=r["declick"] and not a.no_declick, residue=r["residue"], resonance=r["resonance"], hiss=r["hiss"], deess=r["deess"],
+                      declick=r["declick"] and not a.no_declick, deshimmer=a.deshimmer or r["deshimmer"],
+                      residue=r["residue"], resonance=r["resonance"], hiss=r["hiss"], deess=r["deess"],
                       gate=r["gate"], bleed=r["bleed"] and not a.no_bleed,
                       bleed_strength=pct(a.bleed_strength, r["bleed_strength"]), air=pct(a.air, r["air"]),
                       side_hf=pct(a.wide_fizz, r["side_hf"]), de_leak=not a.no_de_leak,

@@ -31,6 +31,7 @@ class JobOptions:
     deess: str = "auto"                 # auto / on / off
     gate: str = "auto"
     declick: bool = True                # remove Suno's sub-millisecond clicks / ticks
+    deshimmer: str = "off"              # off / auto / factory: Deshimmer stage (if installed)
     rvq: bool = True                    # remove AI codec (RVQ) artifacts
     rvq_rate: float | None = None       # codec frame rate in Hz; None = detect
     residue: bool = True
@@ -165,6 +166,7 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
             r.steps = [k for k, on in [(f"bleed removed ({bleed_db.get(f.name, -120):.0f} dB)", bleed_db.get(f.name, -120) > -30)]
                        + [(f"Suno clicks ({info.get('clicks', 0)})", "clicks" in info)]
                        + [(n, True) for n in info.get("intrect", [])]
+                       + [(f"Deshimmer {info.get('deshimmer', '')}", "deshimmer" in info)]
                        + [(rvq_label, s.rvq), ("bleed gate", s.gate), ("hiss", s.hiss), ("shimmer", s.residue),
                           ("de-ess", s.deess), ("resonance", s.resonance),
                           ("wide fizz", s.side_hf > 0), ("plugins", bool(s.vst_paths)), ("air", s.air > 0)] if on]
@@ -280,7 +282,7 @@ def _settings_for(stem_type: str, separated: bool, opts: JobOptions) -> CleanSet
     if opts.gate != "auto":
         s.gate = opts.gate == "on"
     s.residue, s.resonance, s.hiss = opts.residue, opts.resonance and s.resonance, opts.hiss
-    s.rvq, s.rvq_rate, s.declick = opts.rvq, opts.rvq_rate, opts.declick
+    s.rvq, s.rvq_rate, s.declick, s.deshimmer = opts.rvq, opts.rvq_rate, opts.declick, opts.deshimmer
     s.air, s.side_hf = opts.air, opts.side_hf
     s.intrect = [n for n, on in (("de-leak", opts.de_leak), ("de-artifact", opts.de_artifact)) if on]
     s.vst_paths = list(opts.vst_paths)

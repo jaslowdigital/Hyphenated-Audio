@@ -21,7 +21,7 @@ import gradio as gr
 from stemforge import __version__
 from stemforge.acestep import (REPLACES_STEM, TASK_HELP, TASKS, TRACK_NAMES, AceStepClient, AceStepError,
                                AceStepRequest, status_text)
-from stemforge import drum2midi_engine, intrect, recipes, voicecheck
+from stemforge import deshimmer_engine, drum2midi_engine, intrect, recipes, voicecheck
 from stemforge.helptext import full_guide, section_md
 from stemforge import ui_theme
 from stemforge.ingest import STEM_TYPES, collect_inputs
@@ -66,6 +66,7 @@ def status_chips() -> str:
         "MIDI (Basic Pitch): **ready**" if basic_pitch_available() else "MIDI for melodic parts: **not installed**",
         "Drum MIDI: **drum2midi**" if drum2midi_engine.available() else "Drum MIDI: built-in",
         *([intrect.status()] if intrect.status() else []),
+        *([deshimmer_engine.status()] if deshimmer_engine.status() else []),
         *([voicecheck.status()] if voicecheck.status() else []),
         status_text(),
     ]))
@@ -117,6 +118,7 @@ def preview_files(files, folder=None):
     return gr.update(value=rows, visible=True), msg
 
 
+DESHIMMER_LABELS = {"off": "Off", "auto": "Auto (analyse each track)", "factory": "Factory settings"}
 DRUM_ENGINES = {"Auto (drum2midi if installed)": "auto", "Built-in (fast)": "builtin", "drum2midi": "drum2midi"}
 
 
@@ -125,12 +127,13 @@ def recipe_changed(label):
     o = r.options()
     return (f"<span class='step-note'>{r.advice}</span>", int(o["strength"] * 100), o["rvq"], o["residue"],
             o["resonance"], o["hiss"], o["deess"].capitalize(), o["gate"].capitalize(), o["bleed"],
-            int(o["bleed_strength"] * 100), int(o["air"] * 100), int(o["side_hf"] * 100), o["declick"])
+            int(o["bleed_strength"] * 100), int(o["air"] * 100), int(o["side_hf"] * 100), o["declick"],
+            DESHIMMER_LABELS[o["deshimmer"]])
 
 
 def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
             resonance, hiss, vst_text, drums, vocal_midi, knocks, recipe, bleed, bleed_strength, air, side_hf,
-            de_leak, de_artifact, voice_check, declick, progress=gr.Progress()):
+            de_leak, de_artifact, voice_check, declick, deshimmer, progress=gr.Progress()):
     # leave every other output alone until there's a result: changing the track list here would queue a
     # "track changed" event that runs after the job and clears the players again
     blank = tuple(gr.update() for _ in range(10))
@@ -151,6 +154,7 @@ def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, d
         drum_engine=DRUM_ENGINES.get(drums, "auto"), midi_vocals=vocal_midi, guitar_knocks=knocks,
         recipe=recipe, bleed=bleed, bleed_strength=bleed_strength / 100, air=air / 100, side_hf=side_hf / 100,
         de_leak=de_leak, de_artifact=de_artifact, voice_check=voice_check, declick=declick,
+        deshimmer={v: k for k, v in DESHIMMER_LABELS.items()}.get(deshimmer, "off"),
         vst_paths=[l.strip() for l in (vst_text or "").splitlines() if l.strip()],
         stem_overrides=overrides,
     )
@@ -483,6 +487,12 @@ def build_ui() -> gr.Blocks:
                                 declick = gr.Checkbox(True, label="Remove Suno clicks / ticks",
                                                       info="Sub-millisecond clicks on consonants (Suno v5.5). "
                                                            "Only touches the clicks it finds.")
+                                deshimmer = gr.Radio(list(DESHIMMER_LABELS.values()), value="Off",
+                                                     label="Deshimmer" + ("" if deshimmer_engine.available()
+                                                                          else " (not installed)"),
+                                                     interactive=deshimmer_engine.available(),
+                                                     info="Optional add-on for shimmer, whines and swish. Auto = "
+                                                          "settings from its own analysis of each track.")
                             with gr.Row():
                                 bleed = gr.Checkbox(True, label="Remove bleed between stems",
                                                     info="Uses the song's other stems to find what leaked in.")
@@ -683,11 +693,11 @@ def build_ui() -> gr.Blocks:
         files.change(preview_files, [files, folder], [table, found_msg])
         folder.change(preview_files, [files, folder], [table, found_msg])
         recipe.change(recipe_changed, recipe, [recipe_note, strength, rvq, residue, resonance, hiss, deess, gate,
-                                               bleed, bleed_strength, air, side_hf, declick])
+                                               bleed, bleed_strength, air, side_hf, declick, deshimmer])
         go.click(process,
                  [files, folder, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
                   resonance, hiss, vst, drums, vocal_midi, knocks, recipe, bleed, bleed_strength, air, side_hf,
-                  de_leak, de_artifact, voice_check, declick],
+                  de_leak, de_artifact, voice_check, declick, deshimmer],
                  [status, dl_stems, dl_all, pick, a_orig, a_clean, a_removed, midi_out, report, job_state, s_stem])
         pick.change(pick_stem, [pick, job_state], [a_orig, a_clean, a_removed, midi_out])
         to_studio.click(lambda name: (gr.Tabs(selected="studio"), gr.update(value=name)), pick, [tabs, s_stem])

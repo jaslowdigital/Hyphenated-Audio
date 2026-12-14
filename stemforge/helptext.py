@@ -86,6 +86,7 @@ doesn't have the problem it does very little.
 | **Bleed removal strength** | How far bleed is pushed down. <br>*50 is a safe start; 70–80 for heavy bleed. Too high can thin out a part that genuinely plays with the others.* |
 | **Intrect de-leak** / **de-artifact** | Paid plug-ins, used only if installed and licensed. de-leak (bleed) runs first, then de-artifact (AI and codec residue). <br>*Greyed out when not installed. Unlicensed output is detected and skipped.* |
 | **Remove Suno clicks / ticks** | The sub-millisecond clicks Suno v5.5 injects, usually on consonants ("tr", "st", "k"). Found by shape (a match against confirmed Suno clicks) plus loudness jump and broadband flatness; repaired by pulling only the inflated frequency bins back to what the neighbouring audio predicts, in three passes. | On by default. If none are found, the track is left untouched. From suno-declicker (MIT). |
+| **Deshimmer** | Optional add-on ([Deshimmer](https://github.com/TheApeMachine/deshimmer), MIT): high-frequency shimmer "birdies", steady resonant whines, phase swish and harmonic drift. **Auto** runs its own analysis of each track to choose the shimmer band and the rest; **Factory** uses its defaults (5.1–7.2 kHz band). | Off by default; the *Watery* and *Glassy shimmer* recipes switch it to Auto. Greyed out until installed: `pip install git+https://github.com/TheApeMachine/deshimmer` into Hyphenated-Audio's environment. Its own mastering stays off. |
 | **Remove AI codec artifacts (RVQ)** | The fingerprint of AI generators' audio codecs: a buzz tied to the codec's frame rate, a frozen metallic noise floor, ghost pre-echo before hits, smeared drums, fake "air". <br>*On by default. Almost no effect on audio that wasn't AI-generated.* |
 | **Codec frame rate** | Which buzz rate to cancel. <br>*Leave on **Auto-detect**; the report shows what it found. 75 Hz fits most generators (EnCodec).* |
 | **De-ess** | Harsh *s*, *sh*, *t* sounds. <br>**Auto* = vocals only.* |
@@ -216,8 +217,8 @@ Runs several configurations on the same tracks with fixed settings, measures how
 audio, and makes loudness-matched listening copies so you can judge by ear.
 
 **What you can compare:** two controls (*Bypass* and a fixed *−3 dB high shelf* above 5 kHz), Hyphenated-Audio's
-codec stage on its own, every recipe, Intrect's de-leak / de-artifact when installed, and your own VST3 / AU
-plug-ins (one path per line).
+codec stage and Suno click remover on their own, every recipe, Deshimmer (factory and auto-analysed) and Intrect's
+de-leak / de-artifact when installed, and your own VST3 / AU plug-ins (one path per line).
 
 **How to read the numbers**
 
@@ -263,6 +264,7 @@ _add("setup", "Optional add-ons", """
 | **drum2midi** | Full drum kit MIDI | *Install drum2midi.bat* / `./install_drum2midi.sh` (its models are non-commercial) |
 | **Voice check** | Synthetic-voice score for vocals | Install PyTorch, then `python -m stemforge.voicecheck --download` (see README) |
 | **Intrect de-leak / de-artifact** | Paid bleed and artifact removers | Install them from Intrect; found automatically |
+| **Deshimmer** | Shimmer, whine and swish repair with its own auto-analysis | `pip install git+https://github.com/TheApeMachine/deshimmer` (needs Numba) |
 """)
 
 _add("faq", "Common questions", """

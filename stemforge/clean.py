@@ -35,6 +35,7 @@ HOP = 512
 class CleanSettings:
     strength: float = 0.5          # 0..1 overall amount
     declick: bool = True           # remove Suno's sub-millisecond clicks / ticks
+    deshimmer: str = "off"         # off / auto / factory: Deshimmer stage, if installed (stemforge/deshimmer_engine.py)
     rvq: bool = True
     rvq_rate: float | None = None  # codec frame rate in Hz; None = detect per stem
     gate: bool = False
@@ -303,6 +304,9 @@ def clean(audio: np.ndarray, sr: int, stem_type: str, settings: CleanSettings, l
         x = r.audio
         if info is not None:
             info.update(rvq_rate=r.rate, rvq_detected=r.detected, rvq_before=r.before, rvq_after=r.after)
+    if settings.deshimmer in ("auto", "factory"):
+        from .deshimmer_engine import run as deshimmer
+        x = deshimmer(x, sr, settings.deshimmer, log, info)
     if settings.gate:
         x = gap_gate(x, sr, s)
     if settings.hiss:

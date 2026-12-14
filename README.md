@@ -14,6 +14,7 @@ Drop in a song, a set of stems, or a ZIP folder (WAV, FLAC, MP3, AIFF, OGG, M4A)
    - **de-esses** harsh s / sh / t on vocals
    - dips **ringing** frequencies
    - tames **wide fizz**: codec residue that sits wider in stereo than the music
+   - optionally runs **[Deshimmer](https://github.com/TheApeMachine/deshimmer)** (shimmer "birdies", whines, phase swish) with its own per-track analysis, when installed
    - puts back part of the **high-frequency air** that cleanup removed, so tracks don't go dull
    - runs Intrect's **de-leak** and **de-artifact** plug-ins first when you own them, and optionally **your own VST3 / AU plugins**
 3. **Makes MIDI** for every stem, at the song's detected tempo so it snaps to your DAW grid:
@@ -117,6 +118,16 @@ The **4 · A/B Lab** tab (or `cli.py a.wav b.wav --compare`) runs several config
 ### Intrect de-leak and de-artifact (optional, paid)
 
 If you own Intrect's [de-leak](https://intrect.io/manual/de-leak-rt/) (bleed remover) and [de-artifact](https://intrect.io/manual/de-artifact/) (AI and codec residue remover) plug-ins, Hyphenated-Audio finds them where their installers put them and runs them on every stem before its own cleanup: de-leak first, then de-artifact, the order Intrect recommends. They're macOS and Windows plug-ins and need a licence. Settings stay at each plug-in's defaults, except that de-artifact's *Render offline* is switched on for the bounce. If a plug-in isn't licensed, its gapped output is detected and thrown away. Switch either off under *Advanced cleanup*, or with `--no-de-leak` / `--no-de-artifact`. A copy installed somewhere else can be pointed to with `STEMFORGE_DE_LEAK` / `STEMFORGE_DE_ARTIFACT`.
+
+### Deshimmer (optional)
+
+[Deshimmer](https://github.com/TheApeMachine/deshimmer) (MIT) repairs high-frequency shimmer, steady resonant whines, phase swish and harmonic drift with deterministic DSP, and can analyse each track to choose its own settings. It needs Numba, so it's an add-on:
+
+```bash
+.venv/bin/python -m pip install git+https://github.com/TheApeMachine/deshimmer
+```
+
+Then pick **Deshimmer: Auto** or **Factory settings** under *Advanced cleanup* (the *Watery* and *Glassy shimmer* recipes switch it to Auto), use `--deshimmer auto` on the command line, or compare both modes in the A/B Lab. Hyphenated-Audio keeps Deshimmer's own mastering off and matches loudness itself.
 
 ### Voice check (optional)
 
@@ -225,6 +236,7 @@ stemforge/
   transcribe.py         Basic Pitch + drum transcription, instrument patches from stem names, tempo
   knocks.py             guitar body knocks: detect, keep out of MIDI, save as audio
   declick.py            Suno v5.5 click / tick removal (from suno-declicker)
+  deshimmer_engine.py   runs Deshimmer (optional) as a cleanup stage
   bleed.py              bleed removal between stems of one song
   recipes.py            starting settings by symptom and by generator
   intrect.py            runs Intrect de-leak / de-artifact when installed
@@ -258,6 +270,6 @@ tests/                  synthetic-audio tests, plus a fake ACE-Step server (pyth
 
 ## Credits
 
-[ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5) (ACE-Step team, MIT; runs as its own server, not bundled) · [Synthetic-Voice-Detection-Vocoder-Artifacts](https://github.com/csun22/Synthetic-Voice-Detection-Vocoder-Artifacts) (Chengzhe Sun et al., MIT; model code included in `stemforge/voicecheck/`, weights not bundled) · Intrect [de-leak](https://intrect.io/manual/de-leak-rt/) and [de-artifact](https://intrect.io/manual/de-artifact/) (paid plug-ins, used when installed; not bundled) · [RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover) (leckminartor, MIT; its engine is included in `stemforge/rvq/` with its licence) · [suno-declicker](https://github.com/PotentiallyHuman/suno-declicker) (PotentiallyHuman, MIT per its README; detection and repair included in `stemforge/declick.py`) · [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify, Apache-2.0) · [drum2midi](https://github.com/miraer/drum2midi) (MIT code, non-commercial models; optional, not bundled) · [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) · [Demucs](https://github.com/facebookresearch/demucs) · [Pedalboard](https://github.com/spotify/pedalboard) · [Gradio](https://gradio.app) · [librosa](https://librosa.org)
+[ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5) (ACE-Step team, MIT; runs as its own server, not bundled) · [Synthetic-Voice-Detection-Vocoder-Artifacts](https://github.com/csun22/Synthetic-Voice-Detection-Vocoder-Artifacts) (Chengzhe Sun et al., MIT; model code included in `stemforge/voicecheck/`, weights not bundled) · Intrect [de-leak](https://intrect.io/manual/de-leak-rt/) and [de-artifact](https://intrect.io/manual/de-artifact/) (paid plug-ins, used when installed; not bundled) · [RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover) (leckminartor, MIT; its engine is included in `stemforge/rvq/` with its licence) · [suno-declicker](https://github.com/PotentiallyHuman/suno-declicker) (PotentiallyHuman, MIT per its README; detection and repair included in `stemforge/declick.py`) · [Deshimmer](https://github.com/TheApeMachine/deshimmer) (TheApeMachine, MIT; optional add-on, not bundled) · [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify, Apache-2.0) · [drum2midi](https://github.com/miraer/drum2midi) (MIT code, non-commercial models; optional, not bundled) · [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) · [Demucs](https://github.com/facebookresearch/demucs) · [Pedalboard](https://github.com/spotify/pedalboard) · [Gradio](https://gradio.app) · [librosa](https://librosa.org)
 
 MIT licensed. See [LICENSE](LICENSE).

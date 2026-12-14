@@ -61,7 +61,7 @@ def _high_shelf(cfg, x, sr, stem_type, log, gain_db=-3.0, f0=5000.0):
 def _recipe(cfg, x, sr, stem_type, log):
     from .. import recipes
     o = recipes.get(cfg.note).options()
-    s = CleanSettings(strength=o["strength"], declick=o["declick"], rvq=o["rvq"], residue=o["residue"], resonance=o["resonance"],
+    s = CleanSettings(strength=o["strength"], declick=o["declick"], deshimmer=o["deshimmer"], rvq=o["rvq"], residue=o["residue"], resonance=o["resonance"],
                       hiss=o["hiss"], air=o["air"], side_hf=o["side_hf"],
                       deess=(o["deess"] == "on") or (o["deess"] == "auto" and stem_type == "vocals"),
                       gate=o["gate"] == "on")
@@ -72,6 +72,13 @@ def _rvq_only(cfg, x, sr, stem_type, log):
     if cfg.key == "declick":
         from ..declick import declick
         return declick(x, sr, log=log)
+    if cfg.key.startswith("deshimmer:"):
+        from ..deshimmer_engine import run
+        mode = cfg.key.split(":", 1)[1]
+        y = run(x, sr, mode, log)
+        if y is x:
+            raise RuntimeError("Deshimmer didn't run (see the log)")
+        return y
     return clean(x, sr, stem_type, CleanSettings(strength=0.5, declick=False, rvq=True, residue=False,
                                                  resonance=False, air=0), log)
 
@@ -100,6 +107,12 @@ def available_configs(vst_paths: list[str] | None = None) -> list[Config]:
            Config("rvq", "Hyphenated-Audio: codec removal only", "stage", "Just the AI codec (RVQ) stage."),
            Config("declick", "Suno click remover only", "stage",
                   "Just the Suno v5.5 click / tick repair (suno-declicker).")]
+    from ..deshimmer_engine import available as deshimmer_available
+    if deshimmer_available():
+        out += [Config("deshimmer:factory", "Deshimmer (factory settings)", "stage",
+                       "Deshimmer with its default settings, mastering off."),
+                Config("deshimmer:auto", "Deshimmer (auto-analysed)", "stage",
+                       "Deshimmer with settings from its own scene analysis, mastering off.")]
     for key, label in recipes.KEYS.items():
         out.append(Config(f"recipe:{key}", f"Hyphenated-Audio: {label}", "recipe", label))
     for name, path in intrect.available().items():

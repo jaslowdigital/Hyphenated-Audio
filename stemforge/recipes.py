@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 # Settings a recipe may set; anything it leaves out keeps the app's default.
-DEFAULTS = dict(strength=0.5, declick=True, rvq=True, residue=True, resonance=True, hiss=False, deess="auto", gate="auto",
+DEFAULTS = dict(strength=0.5, declick=True, deshimmer="off", rvq=True, residue=True, resonance=True, hiss=False, deess="auto", gate="auto",
                 bleed=True, bleed_strength=0.5, air=0.5, side_hf=0.0)
 
 
@@ -39,11 +39,11 @@ RECIPES: list[Recipe] = [
     Recipe("Watery or swirling vocals and pads", "symptom",
            "A moving, watery layer on held notes. Shimmer reduction is the stage for it, so this pushes strength "
            "rather than the high band. Check it on a long sustained note.",
-           dict(strength=0.7, air=0.6)),
+           dict(strength=0.7, air=0.6, deshimmer="auto")),
     Recipe("Glassy shimmer that follows a vocal or stem", "symptom",
            "A phasey sparkle that stops when the voice stops. If it keeps going after the voice ends, it's reverb, "
            "not shimmer: lower the strength.",
-           dict(strength=0.65, deess="on", side_hf=0.3)),
+           dict(strength=0.65, deess="on", side_hf=0.3, deshimmer="auto")),
     Recipe("Hiss, grain or digital noise in the highs", "symptom",
            "A grainy air band is usually the codec's bandwidth limit, not tape hiss. This adds steady-hiss reduction "
            "and wide-fizz taming, and restores less air.",
