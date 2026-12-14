@@ -9,3 +9,5 @@ output/
 *.zip
 .DS_Store
 .gradio/
+ace-step/
+ace-step-models/

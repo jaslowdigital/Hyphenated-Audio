@@ -39,4 +39,5 @@ if /i "%SEP%"=="y" (
 
 echo.
 echo  Setup finished. Double-click "StemForge.bat" to start.
+echo  Optional: for AI Studio, double-click "Start ACE-Step.bat" (needs an NVIDIA GPU, large download).
 pause

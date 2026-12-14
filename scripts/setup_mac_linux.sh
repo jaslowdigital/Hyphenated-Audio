@@ -30,6 +30,7 @@ if [[ "$SEP" =~ ^[Yy] ]]; then
   if command -v nvidia-smi >/dev/null 2>&1; then pip install "audio-separator[gpu]"
   else pip install -r requirements-separation.txt; fi
 fi
-chmod +x StemForge.command start.sh 2>/dev/null || true
+chmod +x StemForge.command start.sh start_acestep.sh 2>/dev/null || true
 echo
 echo " Setup finished. Start with:  ./start.sh   (Mac: or double-click StemForge.command)"
+echo " Optional: for AI Studio, run ./start_acestep.sh in another window (GPU recommended, large download)."
