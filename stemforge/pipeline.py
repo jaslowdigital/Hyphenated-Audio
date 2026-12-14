@@ -9,10 +9,14 @@ import zipfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+import numpy as np
+
 from . import __version__
 from .audio_io import SAMPLE_RATE, load_audio, match_loudness, probe, save_wav
 from .clean import CleanSettings, clean, default_settings
 from .ingest import InputFile, collect_inputs
+from . import voicecheck
+from .bleed import remove_bleed, same_song
 from .knocks import detect_knocks, knock_audio
 from .separate import separate
 from .transcribe import estimate_tempo, transcribe, write_midi
@@ -36,6 +40,14 @@ class JobOptions:
     drum_engine: str = "auto"           # auto (drum2midi if installed) / builtin / drum2midi
     midi_vocals: bool = True            # False: keep vocals as audio only (words and rasp don't survive MIDI)
     guitar_knocks: bool = True          # find body knocks on guitar stems: keep them out of the MIDI, save as audio
+    bleed: bool = True                  # remove bleed between stems of one song, using the other stems as reference
+    bleed_strength: float = 0.5         # 0..1
+    air: float = 0.5                    # 0..1: high-frequency level restored after cleanup
+    side_hf: float = 0.0                # 0..1: tame high-frequency fizz that sits wide in the stereo field
+    recipe: str = ""                    # the recipe these settings came from, for the report
+    voice_check: bool = True            # score vocal stems for synthetic-voice (vocoder) artifacts, if available
+    de_leak: bool = True                # run Intrect de-leak if it's installed (and licensed)
+    de_artifact: bool = True            # run Intrect de-artifact if it's installed (and licensed)
     stem_overrides: dict[str, str] = field(default_factory=dict)   # file name -> stem type
 
 
@@ -51,6 +63,7 @@ class StemResult:
     steps: list[str] = field(default_factory=list)
     rvq: dict = field(default_factory=dict)   # codec rate and before/after metrics, if that stage ran
     source: str = "upload"                    # upload / ai (ACE-Step generated) / knocks (split from a guitar)
+    voice: dict = field(default_factory=dict)  # voice check result on the original audio, for vocal stems
 
     @property
     def final(self) -> Path:
@@ -100,6 +113,7 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
 
     # ---- split full mixes
     stems: list[tuple[InputFile, bool]] = []   # (file, came from separation)
+    song_of: dict[str, str] = {}                # stem name -> the song it was split from
     for f in inputs:
         if f.stem_type == "full mix" and opts.split_mixes:
             progress(0.05, f"Splitting {f.name} into stems")
@@ -107,8 +121,15 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
             if parts:
                 for stem_type, p in parts.items():
                     stems.append((InputFile(path=p, name=f"{f.name}_{stem_type}", stem_type=stem_type), True))
+                    song_of[stems[-1][0].name] = f.name
                 continue
         stems.append((f, False))
+
+    # ---- bleed between stems of the same song
+    debled: dict[str, np.ndarray] = {}
+    bleed_db: dict[str, float] = {}
+    if opts.clean_audio and opts.bleed:
+        debled, bleed_db = _remove_bleed(stems, song_of, opts, log, progress)
 
     # ---- tempo from the fullest signal we have
     progress(0.2, "Finding the tempo")
@@ -124,18 +145,27 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
         audio = load_audio(f.path)
         r = StemResult(name=f.name, stem_type=f.stem_type,
                        original=save_wav(job_dir / "original" / f"{f.name}{ext}", audio))
+        if opts.voice_check and f.stem_type == "vocals" and voicecheck.available():
+            progress(base, f"Voice check on {f.name}")
+            try:
+                r.voice = voicecheck.check(audio, SAMPLE_RATE) or {}
+            except Exception as e:
+                log(f"Voice check failed on {f.name}: {e}")
 
         if opts.clean_audio:
             s = _settings_for(f.stem_type, separated, opts)
             info: dict = {}
-            cleaned = match_loudness(clean(audio, SAMPLE_RATE, f.stem_type, s, log, info), audio)
+            start = debled.get(f.name, audio)
+            cleaned = match_loudness(clean(start, SAMPLE_RATE, f.stem_type, s, log, info), audio)
             r.rvq = info
             r.cleaned = save_wav(job_dir / "cleaned" / f"{f.name}{ext}", cleaned)
             r.removed = save_wav(job_dir / "removed" / f"{f.name}_removed{ext}", audio - cleaned)
             rvq_label = f"codec artifacts ({info['rvq_rate']:g} Hz)" if "rvq_rate" in info else "codec artifacts"
-            r.steps = [k for k, on in [(rvq_label, s.rvq), ("bleed gate", s.gate), ("hiss", s.hiss), ("shimmer", s.residue),
-                                       ("de-ess", s.deess), ("resonance", s.resonance),
-                                       ("plugins", bool(s.vst_paths))] if on]
+            r.steps = [k for k, on in [(f"bleed removed ({bleed_db.get(f.name, -120):.0f} dB)", bleed_db.get(f.name, -120) > -30)]
+                       + [(n, True) for n in info.get("intrect", [])]
+                       + [(rvq_label, s.rvq), ("bleed gate", s.gate), ("hiss", s.hiss), ("shimmer", s.residue),
+                          ("de-ess", s.deess), ("resonance", s.resonance),
+                          ("wide fizz", s.side_hf > 0), ("plugins", bool(s.vst_paths)), ("air", s.air > 0)] if on]
             audio_for_midi, path_for_midi = cleaned, r.cleaned
         else:
             audio_for_midi, path_for_midi = audio, r.original
@@ -249,8 +279,35 @@ def _settings_for(stem_type: str, separated: bool, opts: JobOptions) -> CleanSet
         s.gate = opts.gate == "on"
     s.residue, s.resonance, s.hiss = opts.residue, opts.resonance and s.resonance, opts.hiss
     s.rvq, s.rvq_rate = opts.rvq, opts.rvq_rate
+    s.air, s.side_hf = opts.air, opts.side_hf
+    s.intrect = [n for n, on in (("de-leak", opts.de_leak), ("de-artifact", opts.de_artifact)) if on]
     s.vst_paths = list(opts.vst_paths)
     return s
+
+
+def _remove_bleed(stems, song_of, opts: JobOptions, log, progress) -> tuple[dict, dict]:
+    """Group stems by song (split from one mix, or uploaded together at equal length) and remove the bleed."""
+    groups: dict[str, list[str]] = {}
+    for f, _ in stems:
+        groups.setdefault(song_of.get(f.name, "__uploads__"), []).append(f.name)
+    paths = {f.name: f.path for f, _ in stems}
+    types = {f.name: f.stem_type for f, _ in stems}
+    out, report = {}, {}
+    for song, names in groups.items():
+        names = [n for n in names if types[n] != "full mix"]
+        if len(names) < 2:
+            continue
+        audio = {n: load_audio(paths[n]) for n in names}
+        if song == "__uploads__" and not same_song(audio, SAMPLE_RATE):
+            log("Uploaded stems have different lengths, so they're treated as separate songs: no bleed removal.")
+            continue
+        progress(0.22, "Removing bleed between stems")
+        cleaned, db = remove_bleed(audio, SAMPLE_RATE, opts.bleed_strength)
+        out.update(cleaned)
+        report.update(db)
+        log("Bleed removed (level of what was taken out, relative to each stem): "
+            + ", ".join(f"{n} {d:.0f} dB" for n, d in db.items()))
+    return out, report
 
 
 def _safe_probe(path: Path) -> dict:
@@ -265,6 +322,7 @@ def _report(results: list[StemResult], tempo: float, opts: JobOptions, edits: li
         f"# Hyphenated-Audio report",
         "",
         f"Hyphenated-Audio {__version__} · tempo estimate **{tempo:.1f} BPM** · cleanup strength **{int(opts.strength * 100)}%**",
+        *( [f"", f"Recipe: **{opts.recipe}**"] if opts.recipe else [] ),
         "",
         "| Stem | Type | Cleanup | MIDI notes |",
         "|---|---|---|---|",
@@ -287,6 +345,21 @@ def _report(results: list[StemResult], tempo: float, opts: JobOptions, edits: li
             rate = f"{r.rvq['rvq_rate']:g} Hz ({how})"
             lines.append(f"| {r.name} | {rate} | {b['comb_score']:.3f} → {a['comb_score']:.3f} "
                          f"| {b['frozen_band_pct']:.3f} → {a['frozen_band_pct']:.3f} |")
+    checked = [r for r in results if r.voice]
+    if checked:
+        lines += [
+            "",
+            "## Voice check (synthetic-voice detector)",
+            "How strongly each vocal shows neural-vocoder artifacts, from a model trained on read speech "
+            "(Sun et al., CVPRW 2023). Sung and AI-music vocals weren't in its training: treat the score as a hint, "
+            "not proof either way.",
+            "",
+            "| Vocal | Synthetic score | Closest vocoder family | Pieces checked |",
+            "|---|---|---|---|",
+        ]
+        for r in checked:
+            v = r.voice
+            lines.append(f"| {r.name} | {v['synthetic']:.0%} | {v['vocoder']} | {v['pieces']} × 4 s |")
     if edits:
         lines += [
             "",

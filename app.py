@@ -21,7 +21,8 @@ import gradio as gr
 from stemforge import __version__
 from stemforge.acestep import (REPLACES_STEM, TASK_HELP, TASKS, TRACK_NAMES, AceStepClient, AceStepError,
                                AceStepRequest, status_text)
-from stemforge import drum2midi_engine
+from stemforge import drum2midi_engine, intrect, recipes, voicecheck
+from stemforge.helptext import full_guide, section_md
 from stemforge.ingest import STEM_TYPES, collect_inputs
 from stemforge.pipeline import JobOptions, load_job, run_job
 from stemforge.separate import available_backend
@@ -47,6 +48,14 @@ CSS = """
 .big-btn {font-size: 1.1rem !important; min-height: 52px}
 .small-note {opacity: .75; font-size: .9rem}
 .step-note {opacity: .8; font-size: .92rem; margin: -.25rem 0 .5rem}
+#dropzone {border: 2px dashed var(--color-accent); border-radius: 12px; padding: 8px 10px 10px;
+           margin: 4px 0 10px; background: var(--color-accent-soft)}
+#drop-title h3 {margin: 2px 4px 6px}
+.info-btn {border: none !important; box-shadow: none !important; background: transparent !important}
+.info-btn > button {font-size: .9rem; opacity: .85; padding: 4px 8px !important}
+.info-btn td, .info-btn th, .prose td, .prose th {word-break: normal !important; overflow-wrap: normal !important;
+                                                   hyphens: none !important}
+.info-btn td:first-child, .prose td:first-child {min-width: 8.5em}
 """
 
 
@@ -58,6 +67,8 @@ def status_chips() -> str:
         f"Stem splitting: **{sep}**" if sep else "Stem splitting: **not installed**",
         "MIDI (Basic Pitch): **ready**" if basic_pitch_available() else "MIDI for melodic parts: **not installed**",
         "Drum MIDI: **drum2midi**" if drum2midi_engine.available() else "Drum MIDI: built-in",
+        *([intrect.status()] if intrect.status() else []),
+        *([voicecheck.status()] if voicecheck.status() else []),
         status_text(),
     ])
 
@@ -91,11 +102,12 @@ def _downloads(job):
 
 # ---------------------------------------------------------------- tab 1: fix tracks
 
-def preview_files(files):
-    if not files:
-        return gr.update(value=[], visible=False), "Drop files above to begin."
+def preview_files(files, folder=None):
+    paths = _paths(files) + _paths(folder)
+    if not paths:
+        return gr.update(value=[], visible=False), "Drop files or a folder at the top to begin."
     try:
-        found = collect_inputs(_paths(files), Path(tempfile.mkdtemp(prefix="stemforge_preview_")))
+        found = collect_inputs(paths, Path(tempfile.mkdtemp(prefix="stemforge_preview_")))
     except Exception as e:
         return gr.update(value=[], visible=False), f"Couldn't read the upload: {e}"
     if not found:
@@ -110,13 +122,23 @@ def preview_files(files):
 DRUM_ENGINES = {"Auto (drum2midi if installed)": "auto", "Built-in (fast)": "builtin", "drum2midi": "drum2midi"}
 
 
-def process(files, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
-            resonance, hiss, vst_text, drums, vocal_midi, knocks, progress=gr.Progress()):
+def recipe_changed(label):
+    r = recipes.get(label)
+    o = r.options()
+    return (f"<span class='step-note'>{r.advice}</span>", int(o["strength"] * 100), o["rvq"], o["residue"],
+            o["resonance"], o["hiss"], o["deess"].capitalize(), o["gate"].capitalize(), o["bleed"],
+            int(o["bleed_strength"] * 100), int(o["air"] * 100), int(o["side_hf"] * 100))
+
+
+def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
+            resonance, hiss, vst_text, drums, vocal_midi, knocks, recipe, bleed, bleed_strength, air, side_hf,
+            de_leak, de_artifact, voice_check, progress=gr.Progress()):
     # leave every other output alone until there's a result: changing the track list here would queue a
     # "track changed" event that runs after the job and clears the players again
     blank = tuple(gr.update() for _ in range(10))
-    if not files:
-        yield ("Please add at least one file.",) + blank
+    paths = _paths(files) + _paths(folder)
+    if not paths:
+        yield ("Drop some files or a folder at the top first.",) + blank
         return
     overrides = {}
     rows = table.values.tolist() if hasattr(table, "values") else (table or [])
@@ -129,13 +151,15 @@ def process(files, table, strength, split, do_clean, do_midi, out_fmt, deess, ga
         deess=deess.lower(), gate=gate.lower(), rvq=rvq, rvq_rate=CODEC_RATES.get(rvq_rate), residue=residue,
         resonance=resonance, hiss=hiss, output_format=out_fmt.lower(),
         drum_engine=DRUM_ENGINES.get(drums, "auto"), midi_vocals=vocal_midi, guitar_knocks=knocks,
+        recipe=recipe, bleed=bleed, bleed_strength=bleed_strength / 100, air=air / 100, side_hf=side_hf / 100,
+        de_leak=de_leak, de_artifact=de_artifact, voice_check=voice_check,
         vst_paths=[l.strip() for l in (vst_text or "").splitlines() if l.strip()],
         stem_overrides=overrides,
     )
     log_lines: list[str] = []
     yield ("⏳ Working… this can take a few minutes per song.",) + blank
     try:
-        job = run_job(_paths(files), OUT_ROOT, opts, log=lambda m: log_lines.append(f"- {m}"),
+        job = run_job(paths, OUT_ROOT, opts, log=lambda m: log_lines.append(f"- {m}"),
                       progress=lambda frac, msg: progress(frac, desc=msg))
     except Exception as e:
         traceback.print_exc()
@@ -263,6 +287,12 @@ def keep_selected(job_dir, stem, take_label, take_paths, req_dict, mode, new_nam
 
 # ---------------------------------------------------------------- layout
 
+def info(key: str):
+    """An ⓘ button: a closed panel with the full explanation of the controls around it."""
+    with gr.Accordion("ⓘ What does this do?", open=False, elem_classes="info-btn"):
+        gr.Markdown(section_md(key))
+
+
 def build_ui() -> gr.Blocks:
     with gr.Blocks(title="Hyphenated-Audio", analytics_enabled=False) as demo:
         job_state = gr.State(None)       # job folder of the current job
@@ -274,28 +304,48 @@ def build_ui() -> gr.Blocks:
                     elem_id="title")
         chips = gr.Markdown(status_chips(), elem_classes="small-note")
 
+        # ------------------------------------------------ drop zone, above everything
+        with gr.Column(elem_id="dropzone"):
+            gr.Markdown("### ⬇ Drop your music here", elem_id="drop-title")
+            with gr.Row(equal_height=True):
+                files = gr.File(label="Files: songs, stems or ZIPs (WAV, FLAC, MP3, AIFF, OGG, M4A)",
+                                file_count="multiple",
+                                file_types=[".wav", ".flac", ".mp3", ".aif", ".aiff", ".ogg", ".m4a", ".zip"],
+                                height=150, scale=3)
+                folder = gr.File(label="Or a whole folder (every audio file inside, sub-folders too)",
+                                 file_count="directory", height=150, scale=2)
+            info("drop")
+
         with gr.Tabs() as tabs:
             # ======================================================= 1 · fix tracks
             with gr.Tab("1 · Fix tracks", id="fix"):
                 with gr.Row(equal_height=False):
                     with gr.Column(scale=5):
-                        files = gr.File(label="Drop a song, stems, or a ZIP folder (WAV, FLAC, MP3, AIFF…)",
-                                        file_count="multiple",
-                                        file_types=[".wav", ".flac", ".mp3", ".aif", ".aiff", ".ogg", ".m4a", ".zip"],
-                                        height=170)
-                        found_msg = gr.Markdown("Drop files above to begin.")
+                        found_msg = gr.Markdown("Drop files or a folder at the top to begin.")
                         table = gr.Dataframe(headers=["File", "Type"], datatype=["str", "str"], visible=False,
                                              interactive=True, column_count=(2, "fixed"),
                                              label=f"Check each file's type ({', '.join(STEM_TYPES[1:])})")
+                        info("types")
+                        recipe = gr.Dropdown([r.label for r in recipes.RECIPES], value=recipes.RECIPES[0].label,
+                                             label="What do you hear?",
+                                             info="Sets the cleanup controls below for that problem, or for the "
+                                                  "generator that made the track. Everything stays adjustable.")
+                        recipe_note = gr.Markdown(f"<span class='step-note'>{recipes.RECIPES[0].advice}</span>")
                         strength = gr.Slider(0, 100, value=50, step=5, label="Cleanup strength",
                                              info="Start around 40–60. Higher removes more but can dull the sound.")
+                        info("recipe")
                         with gr.Row():
-                            split = gr.Checkbox(True, label="Split full songs into stems")
-                            do_clean = gr.Checkbox(True, label="Clean up audio")
-                            do_midi = gr.Checkbox(True, label="Make MIDI")
+                            split = gr.Checkbox(True, label="Split full songs into stems",
+                                                info="Separates a full mix into vocals, drums, bass and other.")
+                            do_clean = gr.Checkbox(True, label="Clean up audio",
+                                                   info="Runs the cleanup chain. Off = convert only.")
+                            do_midi = gr.Checkbox(True, label="Make MIDI",
+                                                  info="A MIDI file per track, at the song's tempo.")
                         out_fmt = gr.Radio(["FLAC", "WAV"], value="FLAC", label="Download format",
                                            info="Both are lossless 24-bit. FLAC files are about half the size.")
+                        info("basics")
                         with gr.Accordion("Advanced cleanup", open=False):
+                            info("cleanup")
                             with gr.Row():
                                 rvq = gr.Checkbox(True, label="Remove AI codec artifacts (RVQ)",
                                                   info="Buzz, frozen metallic noise, pre-echo and fake air left by "
@@ -308,13 +358,35 @@ def build_ui() -> gr.Blocks:
                                 gate = gr.Radio(["Auto", "On", "Off"], value="Auto", label="Quiet the gaps (bleed)",
                                                 info="Auto = split vocal and bass stems")
                             with gr.Row():
-                                residue = gr.Checkbox(True, label="Reduce metallic / watery shimmer")
-                                resonance = gr.Checkbox(True, label="Tame ringing frequencies")
-                                hiss = gr.Checkbox(False, label="Reduce steady hiss")
+                                bleed = gr.Checkbox(True, label="Remove bleed between stems",
+                                                    info="Uses the song's other stems to find what leaked in.")
+                                bleed_strength = gr.Slider(0, 100, value=50, step=5, label="Bleed removal strength")
+                            with gr.Row():
+                                air = gr.Slider(0, 100, value=50, step=5, label="High-frequency air recovery",
+                                                info="Puts back part of the top end cleanup took out.")
+                                side_hf = gr.Slider(0, 100, value=0, step=5, label="Tame wide fizz (stereo)",
+                                                    info="Codec fizz often sits wider than the music.")
+                            with gr.Row():
+                                residue = gr.Checkbox(True, label="Reduce metallic / watery shimmer",
+                                                      info="Glassy or watery movement on held notes.")
+                                resonance = gr.Checkbox(True, label="Tame ringing frequencies",
+                                                        info="Narrow bands that ring on many notes.")
+                                hiss = gr.Checkbox(False, label="Reduce steady hiss",
+                                                   info="Only if you hear constant hiss.")
+                            found = intrect.available()
+                            with gr.Row():
+                                de_leak = gr.Checkbox(True, label="Intrect de-leak" + (" (installed)" if found["de-leak"]
+                                                      else " (not installed)"), interactive=bool(found["de-leak"]),
+                                                      info="Paid plug-in. Runs first when installed and licensed.")
+                                de_artifact = gr.Checkbox(True, label="Intrect de-artifact" + (
+                                    " (installed)" if found["de-artifact"] else " (not installed)"),
+                                    interactive=bool(found["de-artifact"]),
+                                    info="Paid plug-in. Runs after de-leak when installed and licensed.")
                             vst = gr.Textbox(label="Your own VST3 / AU plugins (optional, one path per line)", lines=2,
                                              placeholder=r"C:\Program Files\Common Files\VST3\SomePlugin.vst3",
                                              info="Runs after the built-in cleanup with each plugin's default settings.")
                         with gr.Accordion("MIDI", open=False):
+                            info("midi")
                             drums = gr.Radio(list(DRUM_ENGINES), value="Auto (drum2midi if installed)",
                                              label="Drum MIDI",
                                              info="drum2midi writes the full kit (toms, open/pedal hats, ride, crash, "
@@ -323,6 +395,12 @@ def build_ui() -> gr.Blocks:
                                 vocal_midi = gr.Checkbox(True, label="Make MIDI for vocals",
                                                          info="Off = keep vocals as audio only: the words and rasp "
                                                               "don't survive MIDI anyway.")
+                                voice_check = gr.Checkbox(
+                                    True, label="Voice check on vocals" + ("" if voicecheck.available()
+                                                                          else " (not set up)"),
+                                    interactive=voicecheck.available(),
+                                    info="Scores vocal stems for synthetic-voice artifacts, in the report. "
+                                         "Never changes the audio.")
                                 knocks = gr.Checkbox(True, label="Guitar body knocks: keep out of MIDI, save as audio",
                                                      info="Stops knocks and slaps turning into false notes, and "
                                                           "gives you the knocks as their own track.")
@@ -343,6 +421,7 @@ def build_ui() -> gr.Blocks:
                         to_studio = gr.Button("Fix a section of this track with AI →", variant="secondary")
                         with gr.Accordion("Report", open=False):
                             report = gr.Markdown()
+                        info("results")
 
             # ======================================================= 2 · AI studio
             with gr.Tab("2 · AI Studio (ACE-Step)", id="studio"):
@@ -354,6 +433,7 @@ def build_ui() -> gr.Blocks:
                                              info="Its REST API server. Start it with “Start ACE-Step” (see Help).")
                         ace_key = gr.Textbox(value="", type="password", label="API key (if the server has one)")
                         check = gr.Button("Check connection", scale=0)
+                info("studio_conn")
                 with gr.Row(equal_height=False):
                     with gr.Column(scale=5):
                         s_stem = gr.Dropdown(label="Track to work on", choices=[], interactive=True,
@@ -374,7 +454,9 @@ def build_ui() -> gr.Blocks:
                                             placeholder="e.g. warm female pop vocal, clear diction, soft reverb")
                         lyrics = gr.Textbox(label="Lyrics (optional)", lines=4,
                                             placeholder="[Verse]\nthe words that should be sung here…")
+                        info("studio_task")
                         with gr.Accordion("Generation settings", open=False):
+                            info("studio_gen")
                             with gr.Row():
                                 takes = gr.Slider(1, MAX_TAKES, value=2, step=1, label="Takes to generate")
                                 steps = gr.Slider(1, 64, value=8, step=1, label="Steps",
@@ -396,16 +478,24 @@ def build_ui() -> gr.Blocks:
                         new_name = gr.Textbox(label="Name for a new stem (optional)")
                         keep = gr.Button("Keep this take", variant="primary")
                         keep_status = gr.Markdown()
+                        info("studio_keep")
 
             # ======================================================= help
             with gr.Tab("Help", id="help"):
-                gr.Markdown(HELP)
+                gr.Markdown(full_guide().replace("](FIXING-AI-ARTIFACTS.md)", "](https://github.com/"
+                                                 "jaslowdigital/Hyphenated-Audio/blob/main/docs/FIXING-AI-ARTIFACTS.md)"))
+                with gr.Accordion("More tips: acoustic MIDI, drum2midi, ACE-Step setup", open=False):
+                    gr.Markdown(HELP)
 
         # ---------------------------------------------------- wiring
-        files.change(preview_files, files, [table, found_msg])
+        files.change(preview_files, [files, folder], [table, found_msg])
+        folder.change(preview_files, [files, folder], [table, found_msg])
+        recipe.change(recipe_changed, recipe, [recipe_note, strength, rvq, residue, resonance, hiss, deess, gate,
+                                               bleed, bleed_strength, air, side_hf])
         go.click(process,
-                 [files, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
-                  resonance, hiss, vst, drums, vocal_midi, knocks],
+                 [files, folder, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
+                  resonance, hiss, vst, drums, vocal_midi, knocks, recipe, bleed, bleed_strength, air, side_hf,
+                  de_leak, de_artifact, voice_check],
                  [status, dl_stems, dl_all, pick, a_orig, a_clean, a_removed, midi_out, report, job_state, s_stem])
         pick.change(pick_stem, [pick, job_state], [a_orig, a_clean, a_removed, midi_out])
         to_studio.click(lambda name: (gr.Tabs(selected="studio"), gr.update(value=name)), pick, [tabs, s_stem])
@@ -434,6 +524,21 @@ HELP = """
 4. **Download.** *Fixed tracks* is one file per track (FLAC or WAV) plus MIDI, ready for your DAW.
    *Everything* also has the originals, what was removed, every AI take and the report. Both update whenever you
    keep an AI take.
+
+## Fix by what you hear
+
+Pick a recipe under **What do you hear?**: metallic sheen, watery vocals, glassy shimmer, grainy highs, dull
+sound, bleed between stems, or the generator that made the track. It sets the cleanup controls; everything stays
+adjustable. Then listen to **What was removed**: fizz and hiss are good; words, melody or drum attack mean it's
+too strong. A garbled word or a bad bar can't be cleaned out: use **AI Studio → Fix a section**. The full guide is
+`docs/FIXING-AI-ARTIFACTS.md` in the Hyphenated-Audio folder.
+
+- **Bleed between stems** is removed when you upload several stems of one song (or a full mix to split): the
+  other stems show what leaked in.
+- **Intrect de-leak / de-artifact**: if you own these plug-ins, they run first on every stem (de-leak, then
+  de-artifact). Unlicensed output is detected and skipped.
+- **Voice check** scores vocal stems for synthetic-voice artifacts, in the report. It needs PyTorch and the
+  detector's model file (see the README). It was trained on speech, so on songs it's a hint, not proof.
 
 ## MIDI for acoustic tracks
 

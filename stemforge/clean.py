@@ -1,5 +1,6 @@
 """Cleanup stages, run in this order (structural first, tonal after):
 
+-1. de-leak, de-artifact  – Intrect's plug-ins, when installed and licensed (see stemforge/intrect.py)
 0. rvq              – remove neural-codec (RVQ) artifacts left by AI generators: frame-rate buzz,
                       frozen metallic noise floor, pre-echo, smeared transients, fake air
                       (engine from RVQ Artifact Remover, see stemforge/rvq)
@@ -8,6 +9,9 @@
 3. de_ess           – tame splashy s / sh / t
 4. tame_resonances  – dip narrow bands that ring across many notes
 5. optional VST3 plugins you own (for example a commercial de-artifact plugin), hosted with Pedalboard
+6. air_recovery     – put back part of the high-frequency level the stages above took out, so cleaning
+                      doesn't leave the top end dull (it raises the cleaned signal's own highs; it doesn't
+                      bring the removed fizz back)
 
 Each stage works on float32 (channels, samples). Masks are computed on the channel average and applied
 to every channel, so the stereo image does not wobble. These are gentle, transparent DSP tools: they
@@ -36,6 +40,9 @@ class CleanSettings:
     deess: bool = False
     resonance: bool = True
     hiss: bool = False
+    air: float = 0.5               # 0..1: how much of the lost high-frequency level to restore
+    side_hf: float = 0.0           # 0..1: tame high-frequency fizz that sits wide in the stereo field
+    intrect: list[str] = field(default_factory=list)   # Intrect plug-ins to run first, if installed
     vst_paths: list[str] = field(default_factory=list)
 
 
@@ -208,6 +215,54 @@ def run_vst_chain(audio: np.ndarray, sr: int, paths: list[str], log=print) -> np
     return Pedalboard(plugins)(audio, sr).astype(np.float32)
 
 
+def tame_side_hf(audio: np.ndarray, sr: int, amount: float, split_hz: float = 7000.0) -> np.ndarray:
+    """Codec residue is usually wider than the music under it. On stereo stems, turn down the side channel's
+    highs in the moments where they're unusually strong next to the mid channel's highs (relative to this
+    track's own typical balance), so a naturally wide mix isn't narrowed."""
+    if amount <= 0 or audio.shape[0] != 2:
+        return audio
+    mid, side = (audio[0] + audio[1]) / 2, (audio[0] - audio[1]) / 2
+    Zm, Zs = _stft(mid, sr), _stft(side, sr)
+    f = _freqs(sr)
+    hi = _ramp(f, split_hz * 0.8, split_hz)[:, None]
+    em = (np.abs(Zm) ** 2 * hi).sum(0) + 1e-12
+    es = (np.abs(Zs) ** 2 * hi).sum(0) + 1e-12
+    active = em > np.percentile(em, 30)
+    if active.sum() < 10:
+        return audio
+    ratio = es / em
+    typical = np.median(ratio[active])
+    excess = np.maximum(ratio / (typical + 1e-12), 1.0)                  # >1 where the side is unusually wide
+    g = np.clip(excess ** (-0.5 * amount), 10 ** (-(3 + 6 * amount) / 20), 1.0)
+    g = uniform_filter1d(g, max(1, int(0.05 * sr / HOP)))
+    side2 = _istft(Zs * (1 - hi * (1 - g[None, :])), sr, audio.shape[-1])
+    return np.stack([mid + side2, mid - side2]).astype(np.float32)
+
+
+def air_recovery(dry: np.ndarray, wet: np.ndarray, sr: int, amount: float, split_hz: float = 5000.0,
+                 max_db: float = 6.0) -> np.ndarray:
+    """Restore part of the high-band level that cleanup removed, as a smooth gain on the wet signal's own highs.
+
+    Measured frame by frame (dry vs wet energy above `split_hz`, ~50 ms smoothing), so it follows the music:
+    where cleanup took nothing out, nothing changes. The boost never exceeds `max_db` and never lifts a band
+    above its level in the dry signal."""
+    if amount <= 0:
+        return wet
+    Zd, Zw = _stft(dry, sr), _stft(wet, sr)
+    f = _freqs(sr)
+    hi = _ramp(f, split_hz * 0.8, split_hz)[:, None]
+    ed = ((np.abs(Zd) ** 2).mean(0) * hi).sum(0)
+    ew = ((np.abs(Zw) ** 2).mean(0) * hi).sum(0)
+    k = max(1, int(round(0.05 * sr / HOP)))
+    ed, ew = uniform_filter1d(ed, k), uniform_filter1d(ew, k)
+    lost = np.clip(ed / (ew + 1e-12), 1.0, 10 ** (max_db / 10))          # power ratio, >= 1
+    g = lost ** (0.5 * amount)                                           # amplitude gain, partial restore
+    G = 1 + hi * (g[None, :] - 1)
+    cap = np.abs(Zd).mean(0) / (np.abs(Zw).mean(0) + 1e-12)             # never above the dry level per bin
+    G = np.minimum(G, np.maximum(cap, 1.0))
+    return _istft(Zw * G[None], sr, wet.shape[-1])
+
+
 def _smooth_gain(g: np.ndarray, attack: int, release: int) -> np.ndarray:
     """One-pole smoothing: fast when gain drops, slow when it recovers."""
     out = np.empty_like(g, dtype=np.float64)
@@ -226,6 +281,14 @@ def clean(audio: np.ndarray, sr: int, stem_type: str, settings: CleanSettings, l
     """Run the enabled stages. If `info` is given it receives details such as the codec rate used."""
     s = settings.strength
     x = audio
+    if settings.intrect:                       # de-leak, then de-artifact: the order Intrect recommends
+        from . import intrect
+        for name in intrect.PLUGINS:
+            if name in settings.intrect and intrect.find(name):
+                r = intrect.run(name, x, sr, log)
+                x = r.audio
+                if r.ran and info is not None:
+                    info.setdefault("intrect", []).append(name)
     if settings.rvq:
         from .rvq import remove_rvq_artifacts
         r = remove_rvq_artifacts(x, sr, stem_type, s, settings.rvq_rate, log)
@@ -238,9 +301,13 @@ def clean(audio: np.ndarray, sr: int, stem_type: str, settings: CleanSettings, l
         x = reduce_hiss(x, sr, s)
     if settings.residue:
         x = reduce_residue(x, sr, s, stem_type)
+    if settings.side_hf > 0:
+        x = tame_side_hf(x, sr, settings.side_hf)
     if settings.deess:
         x = de_ess(x, sr, s)
     if settings.resonance:
         x = tame_resonances(x, sr, s)
     x = run_vst_chain(x, sr, settings.vst_paths, log)
+    if settings.air > 0:
+        x = air_recovery(audio, x, sr, settings.air)
     return x

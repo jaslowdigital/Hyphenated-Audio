@@ -3,20 +3,26 @@
     python cli.py stems.zip --strength 40 --no-midi
     python cli.py suno_track.wav --codec-rate 75
     python cli.py guitar.wav bass.wav vocals.wav --midi-only        # just MIDI, into ./midi
+    python cli.py song.wav --recipe metallic                        # settings for what you hear
+    python cli.py --recipes                                         # list the recipes
 """
 
 import argparse
 import shutil
 from pathlib import Path
 
+from stemforge import recipes
 from stemforge.pipeline import JobOptions, run_job
 
 
 def main():
     ap = argparse.ArgumentParser(description="Clean up stems and convert them to MIDI")
-    ap.add_argument("inputs", nargs="+", help="audio files and/or ZIP folders")
+    ap.add_argument("inputs", nargs="*", help="audio files and/or ZIP folders")
+    ap.add_argument("--recipe", choices=sorted(recipes.KEYS), default="default",
+                    help="starting settings for what you hear or which generator made it (see --recipes)")
+    ap.add_argument("--recipes", action="store_true", help="list the recipes and what each one is for")
     ap.add_argument("--out", default="output")
-    ap.add_argument("--strength", type=int, default=50, help="0-100 (default 50)")
+    ap.add_argument("--strength", type=int, default=None, help="0-100 (default: the recipe's, 50 for default)")
     ap.add_argument("--no-split", action="store_true", help="don't split full mixes into stems")
     ap.add_argument("--no-clean", action="store_true")
     ap.add_argument("--no-midi", action="store_true")
@@ -25,6 +31,16 @@ def main():
     ap.add_argument("--codec-rate", type=float, default=None,
                     help="codec frame rate in Hz, e.g. 75 for EnCodec (default: detect)")
     ap.add_argument("--vst", action="append", default=[], help="path to a VST3/AU plugin (repeatable)")
+    c = ap.add_argument_group("cleanup stages")
+    c.add_argument("--no-bleed", action="store_true", help="don't remove bleed between stems of one song")
+    c.add_argument("--bleed-strength", type=int, default=None, help="0-100")
+    c.add_argument("--air", type=int, default=None, help="0-100: high-frequency level restored after cleanup")
+    c.add_argument("--wide-fizz", type=int, default=None, help="0-100: tame fizz that sits wide in stereo")
+    c.add_argument("--no-de-leak", action="store_true", help="don't run Intrect de-leak even if it's installed")
+    c.add_argument("--no-de-artifact", action="store_true",
+                   help="don't run Intrect de-artifact even if it's installed")
+    c.add_argument("--no-voice-check", action="store_true",
+                   help="don't score vocal stems with the synthetic-voice detector")
     m = ap.add_argument_group("MIDI")
     m.add_argument("--midi-only", action="store_true",
                    help="no splitting or cleanup: convert each file to MIDI as it is, and copy the .mid files "
@@ -36,13 +52,30 @@ def main():
     m.add_argument("--no-knocks", action="store_true",
                    help="don't look for guitar body knocks (they're kept out of the MIDI and saved as audio)")
     a = ap.parse_args()
+    if a.recipes:
+        for key, label in recipes.KEYS.items():
+            r = recipes.get(label)
+            print(f"{key:13s} {label}\n              {r.advice}\n")
+        return
+    if not a.inputs:
+        ap.error("give at least one audio file or ZIP")
     if a.midi_only:
         a.no_split, a.no_clean, a.no_midi = True, True, False
 
-    opts = JobOptions(strength=a.strength / 100, split_mixes=not a.no_split, clean_audio=not a.no_clean,
-                      make_midi=not a.no_midi, vst_paths=a.vst, rvq=not a.no_rvq, rvq_rate=a.codec_rate,
-                      output_format=a.format, drum_engine=a.drums, midi_vocals=not a.no_vocal_midi,
-                      guitar_knocks=not a.no_knocks)
+    recipe = recipes.get(recipes.KEYS[a.recipe])
+    r = recipe.options()
+    pct = lambda v, default: default if v is None else v / 100
+    opts = JobOptions(strength=pct(a.strength, r["strength"]), split_mixes=not a.no_split,
+                      clean_audio=not a.no_clean, make_midi=not a.no_midi, vst_paths=a.vst,
+                      rvq=r["rvq"] and not a.no_rvq, rvq_rate=a.codec_rate, output_format=a.format,
+                      residue=r["residue"], resonance=r["resonance"], hiss=r["hiss"], deess=r["deess"],
+                      gate=r["gate"], bleed=r["bleed"] and not a.no_bleed,
+                      bleed_strength=pct(a.bleed_strength, r["bleed_strength"]), air=pct(a.air, r["air"]),
+                      side_hf=pct(a.wide_fizz, r["side_hf"]), de_leak=not a.no_de_leak,
+                      de_artifact=not a.no_de_artifact, recipe=recipe.label, voice_check=not a.no_voice_check,
+                      drum_engine=a.drums, midi_vocals=not a.no_vocal_midi, guitar_knocks=not a.no_knocks)
+    if a.recipe != "default":
+        print(f"Recipe: {recipe.label}. {recipe.advice}\n")
     res = run_job(a.inputs, Path(a.out), opts, log=print,
                   progress=lambda f, m: print(f"[{int(f * 100):3d}%] {m}"))
     if a.midi_only:
