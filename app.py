@@ -351,6 +351,64 @@ def run_detector(files, folder, engines, allow_download, progress=gr.Progress())
     return status, detector_cards(reports), det.report_md(reports), str(md), str(js)
 
 
+# ---------------------------------------------------------------- tab 4: A/B lab
+
+def lab_configs(vst_text=""):
+    from stemforge.lab import available_configs
+    return available_configs([l.strip() for l in (vst_text or "").splitlines() if l.strip()])
+
+
+def run_ab_lab(files, folder, refs, config_labels, seconds, vst_text, progress=gr.Progress()):
+    import shutil
+    from stemforge.lab import run_lab
+    paths = _paths(files) + _paths(folder)
+    if not paths:
+        return "Drop some files or a folder at the top first.", "", gr.update(choices=[], value=None), \
+            gr.update(choices=[], value=None), None, None, {}
+    found = collect_inputs(paths, Path(tempfile.mkdtemp(prefix="hyphenated_lab_")))
+    if not found:
+        return "No audio found in that upload.", "", gr.update(), gr.update(), None, None, {}
+    cfgs = lab_configs(vst_text)
+    keys = [c.key for c in cfgs if c.label in (config_labels or [])] or ["bypass", "shelf"]
+    inputs = [f.path for f in found]
+    from stemforge.lab import match_references
+    references = match_references(inputs, _paths(refs))
+    log = []
+    res = run_lab(inputs, keys, OUT_ROOT, references=references, vst_paths=[l for l in (vst_text or "").splitlines()],
+                  max_seconds=float(seconds), log=log.append, progress=lambda f, m: progress(f, desc=m))
+    zip_path = shutil.make_archive(str(res.out_dir), "zip", res.out_dir)
+    listen = {}
+    for r in res.rows:
+        if r.listen:
+            listen.setdefault(r.file, {})[r.label] = str(r.listen)
+    for name in res.files:
+        orig = res.out_dir / "listen" / name / "original.flac"
+        if orig.exists():
+            listen.setdefault(name, {})
+            listen[name] = {"Original": str(orig), **listen[name]}
+    status = (f"Compared **{len(keys)}** configurations on **{len(inputs)}** file{'s' if len(inputs) != 1 else ''}"
+              + (f", {len(references)} with a clean original" if references else "") + ". Listen below; numbers in "
+              "the report.")
+    problems = [m for m in log if not m.startswith("RVQ (")]
+    if problems:
+        status += "\n\n" + "\n".join(f"- {m}" for m in problems[-8:])
+    first = res.files[0]
+    versions = list(listen.get(first, {}))
+    from stemforge.lab import report_md
+    return (status, report_md(res), gr.update(choices=res.files, value=first),
+            gr.update(choices=versions, value=versions[0] if versions else None),
+            listen.get(first, {}).get(versions[0]) if versions else None, zip_path, listen)
+
+
+def lab_pick_example(name, listen):
+    versions = list((listen or {}).get(name, {}))
+    return gr.update(choices=versions, value=versions[0] if versions else None)
+
+
+def lab_pick_version(name, version, listen):
+    return (listen or {}).get(name, {}).get(version)
+
+
 def info(key: str):
     """An ⓘ button: a closed panel with the full explanation of the controls around it."""
     with gr.Accordion("ⓘ What does this do?", open=False, elem_classes="info-btn"):
@@ -574,6 +632,42 @@ def build_ui() -> gr.Blocks:
                         with gr.Accordion("Full breakdown", open=False):
                             d_report = gr.Markdown()
 
+            # ======================================================= 4 · A/B lab
+            with gr.Tab("4 · A/B Lab", id="lab"):
+                gr.Markdown("### Compare cleanup settings and tools on the same tracks\nDrop tracks at the top, tick "
+                            "the configurations, and press **Run the comparison**. Every version is loudness-matched "
+                            "so you compare tone, not level; the report measures how much each one changed the audio.")
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=4):
+                        cfg_all = lab_configs()
+                        l_cfgs = gr.CheckboxGroup([c.label for c in cfg_all],
+                                                  value=[c.label for c in cfg_all if c.key in
+                                                         ("bypass", "shelf", "rvq", "recipe:default", "recipe:metallic")],
+                                                  label="Configurations to compare",
+                                                  info="Bypass and the −3 dB shelf are controls to read the others "
+                                                       "against. Intrect plug-ins appear when installed.")
+                        l_refs = gr.File(label="Clean originals (optional)", file_count="multiple",
+                                         file_types=[".wav", ".flac", ".aif", ".aiff"], height=110)
+                        gr.Markdown("<span class='step-note'>For damaged copies of something you have in lossless "
+                                    "form: name the original like the input (e.g. <code>piano.wav</code> and "
+                                    "<code>piano_original.wav</code>) to measure which tool gets closer to it."
+                                    "</span>")
+                        l_secs = gr.Slider(10, 300, value=60, step=10, label="Seconds of each track to use",
+                                           info="The study used 30 s. Longer takes longer.")
+                        l_vst = gr.Textbox(label="Also compare these plug-ins (one path per line, optional)", lines=2)
+                        l_go = gr.Button("Run the comparison", variant="primary", elem_classes="big-btn")
+                        info("lab")
+                    with gr.Column(scale=6):
+                        l_status = gr.Markdown("Results will appear here.")
+                        with gr.Row():
+                            l_example = gr.Dropdown(label="Example", choices=[], interactive=True)
+                            l_version = gr.Radio([], label="Version", interactive=True)
+                        l_audio = gr.Audio(label="Listen (loudness-matched)", type="filepath", interactive=False)
+                        l_zip = gr.File(label="⬇ Everything: outputs, listening copies, REPORT.md, results.csv / .json")
+                        with gr.Accordion("Report", open=True):
+                            l_report = gr.Markdown()
+                l_state = gr.State({})
+
             # ======================================================= help
             with gr.Tab("Help", id="help"):
                 gr.Markdown(full_guide().replace("](FIXING-AI-ARTIFACTS.md)", "](https://github.com/"
@@ -603,6 +697,10 @@ def build_ui() -> gr.Blocks:
                    [s_status, *players, take_pick, takes_state, req_state])
         keep.click(keep_selected, [job_state, s_stem, take_pick, takes_state, req_state, mode, new_name],
                    [keep_status, dl_stems, dl_all, pick, s_stem, report, s_current])
+        l_go.click(run_ab_lab, [files, folder, l_refs, l_cfgs, l_secs, l_vst],
+                   [l_status, l_report, l_example, l_version, l_audio, l_zip, l_state])
+        l_example.change(lab_pick_example, [l_example, l_state], l_version)
+        l_version.change(lab_pick_version, [l_example, l_version, l_state], l_audio)
         d_go.click(run_detector, [files, folder, d_engines, d_allow], [d_status, d_cards, d_report, d_md, d_json])
         demo.load(lambda: status_chips(), None, chips)
     return demo

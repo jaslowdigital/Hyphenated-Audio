@@ -207,6 +207,40 @@ mastering, MP3 compression and stem separation change what they look for; and hu
 Don't use a score on its own as evidence about a person or for rights decisions.
 """)
 
+# ---------------------------------------------------------------------------------------------------- tab 4
+
+_add("lab", "A/B Lab: comparing cleanup settings and tools", """
+Runs several configurations on the same tracks with fixed settings, measures how much each one **changed** the
+audio, and makes loudness-matched listening copies so you can judge by ear.
+
+**What you can compare:** two controls (*Bypass* and a fixed *−3 dB high shelf* above 5 kHz), Hyphenated-Audio's
+codec stage on its own, every recipe, Intrect's de-leak / de-artifact when installed, and your own VST3 / AU
+plug-ins (one path per line).
+
+**How to read the numbers**
+
+| Number | Meaning |
+|---|---|
+| **Change (dB)** | What's left after lining the output up with the input (to the sample) and fitting one overall gain, relative to the input. Bypass reads −300. **More negative = less change, not better sound.** Compare against the −3 dB shelf control: a tool near it changed about as much as a gentle EQ. |
+| **Range** | The smallest and largest change across your files. A wide range means the tool treats material very differently. |
+| **Loudness change (LU)** | Integrated loudness (ITU-R BS.1770) of the output minus the input. Cleanup usually lowers it a little. |
+| **Files reaching 0 dBFS** | Outputs whose true peak (4× oversampled) reached 0 dBFS or that have clipped samples. |
+| **Band change (dB)** | Energy change in 20–200 Hz, 200 Hz–2 kHz, 2–5 kHz, 5–10 kHz and 10–20 kHz after the gain fit. Shows *where* a tool works: AI-artifact tools mostly act above 2 kHz. |
+| **Against a clean original** | Only when you add one. **Error**: RMS difference from the original, aligned, *no* gain fit, so a level change counts against it. **LSD** (log-spectral distance): how different the spectrum is. Lower = closer. Compare each output with the input row: did the tool move toward the original or away? |
+
+**Listening copies:** every version of an example covers the same stretch at the same loudness (−20 LUFS, or
+lower for the whole example if any version would pass −1 dBTP), with no limiter. Pick an **Example** and switch
+**Version**.
+
+**What this doesn't tell you:** which version sounds best or how much of an artifact was removed. That needs
+listening, ideally without knowing which version is which.
+
+**Where the method comes from:** Intrect's October 2026 comparison of eight AI-music artifact removers on Suno
+and ACE-Step tracks (published with its measurement method). Hyphenated-Audio reimplements the same measurements
+independently, so your results use the same yardstick as theirs. Their published numbers for other tools aren't
+reproduced here; see their study for those.
+""")
+
 # ---------------------------------------------------------------------------------------------------- reference
 
 _add("workflow", "Step by step", """
@@ -249,7 +283,7 @@ started; voice check and drum2midi run locally once installed.
 """)
 
 GUIDE_ORDER = ["workflow", "drop", "types", "recipe", "basics", "cleanup", "midi", "results", "studio_conn",
-               "studio_task", "studio_gen", "studio_keep", "detector", "setup", "faq"]
+               "studio_task", "studio_gen", "studio_keep", "detector", "lab", "setup", "faq"]
 
 
 def section_md(key: str) -> str:

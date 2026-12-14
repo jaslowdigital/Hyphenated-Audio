@@ -6,6 +6,7 @@
     python cli.py song.wav --recipe metallic                        # settings for what you hear
     python cli.py --recipes                                         # list the recipes
     python cli.py song.mp3 --detect                                 # is it AI? breakdown per detector
+    python cli.py a.wav b.wav --compare                             # A/B lab: how much each setting changes them
 """
 
 import argparse
@@ -48,6 +49,17 @@ def main():
     d.add_argument("--engines", default="", help="comma-separated detector engines (default: all), e.g. artifactnet,codec")
     d.add_argument("--no-model-download", action="store_true",
                    help="only use detector models that are already downloaded")
+    lab = ap.add_argument_group("A/B lab")
+    lab.add_argument("--compare", action="store_true",
+                     help="don't clean: run several configurations on the inputs, measure the change, write a report "
+                          "and loudness-matched listening copies")
+    lab.add_argument("--configs", default="bypass,shelf,rvq,recipe:default,recipe:metallic",
+                     help="comma-separated: bypass, shelf, rvq, recipe:<name>, intrect:de-artifact, plugin paths "
+                          "via --vst (default: %(default)s)")
+    lab.add_argument("--reference", action="append", default=[],
+                     help="a clean original for one input (name it like the input, e.g. piano_original.wav); "
+                          "repeatable")
+    lab.add_argument("--seconds", type=float, default=60.0, help="seconds of each input to use (default 60)")
     m = ap.add_argument_group("MIDI")
     m.add_argument("--midi-only", action="store_true",
                    help="no splitting or cleanup: convert each file to MIDI as it is, and copy the .mid files "
@@ -68,6 +80,8 @@ def main():
         ap.error("give at least one audio file or ZIP")
     if a.detect:
         return _detect(a)
+    if a.compare:
+        return _compare(a)
     if a.midi_only:
         a.no_split, a.no_clean, a.no_midi = True, True, False
 
@@ -128,6 +142,31 @@ def _detect(a):
     (out / f"ai_detection_{stamp}.md").write_text(report_md(reports), encoding="utf-8")
     (out / f"ai_detection_{stamp}.json").write_text(report_json(reports), encoding="utf-8")
     print(f"\nFull breakdown: {(out / f'ai_detection_{stamp}.md').resolve()}")
+
+
+
+def _compare(a):
+    import tempfile
+    from stemforge.ingest import collect_inputs
+    from stemforge.lab import available_configs, match_references, run_lab
+    files = collect_inputs(a.inputs, Path(tempfile.mkdtemp(prefix="hyphenated_lab_")))
+    if not files:
+        raise SystemExit("No audio found.")
+    known = {c.key for c in available_configs(a.vst)}
+    keys = [k.strip() for k in a.configs.split(",") if k.strip()]
+    keys += [c.key for c in available_configs(a.vst) if c.kind == "plugin"]
+    bad = [k for k in keys if k not in known]
+    if bad:
+        raise SystemExit(f"Unknown configuration(s): {', '.join(bad)}. Known: {', '.join(sorted(known))}")
+    inputs = [f.path for f in files]
+    refs = match_references(inputs, a.reference)
+    res = run_lab(inputs, keys, Path(a.out), references=refs, vst_paths=a.vst, max_seconds=a.seconds, log=print,
+                  progress=lambda f, m: print(f"[{int(f * 100):3d}%] {m}"))
+    print()
+    for s in res.summary():
+        lu = f"{s['median_loudness_change_lu']:+.2f} LU" if s["median_loudness_change_lu"] is not None else ""
+        print(f"  {s['median_change_db']:8.2f} dB  {lu:>10}  {s['config']}")
+    print(f"\nReport and listening copies: {res.out_dir.resolve()}")
 
 
 if __name__ == "__main__":

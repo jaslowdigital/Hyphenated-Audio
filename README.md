@@ -103,6 +103,15 @@ Only the model files are downloaded (from Hugging Face, pinned versions); **your
 .venv/bin/python -m pip install git+https://github.com/Vegoni/music-forensics             # adds Music Forensics
 ```
 
+### A/B Lab
+
+The **4 · A/B Lab** tab (or `cli.py a.wav b.wav --compare`) runs several configurations on the same tracks: two controls (bypass and a fixed −3 dB high shelf), Hyphenated-Audio's recipes and codec stage, Intrect's plug-ins when installed, and your own VST3 / AU plug-ins. It measures how much each one **changed** the audio (sample-aligned residual after one gain fit, loudness change in LU, true peak, energy change in five bands) and, when you add a clean original of a damaged file, whether each tool moved closer to it (RMS error and log-spectral distance). Every version gets a loudness-matched listening copy (−20 LUFS, no limiter) so you can compare by ear. The measurements follow the method Intrect published with its October 2026 comparison of AI-music artifact removers, reimplemented independently; they say how much a tool changed the sound, not which one sounds best.
+
+```bash
+.venv/bin/python cli.py song1.wav song2.wav --compare --configs bypass,shelf,rvq,recipe:default,recipe:metallic
+.venv/bin/python cli.py piano_mp3.wav --compare --reference piano_original.wav --configs bypass,shelf,recipe:mp3
+```
+
 ### Intrect de-leak and de-artifact (optional, paid)
 
 If you own Intrect's [de-leak](https://intrect.io/manual/de-leak-rt/) (bleed remover) and [de-artifact](https://intrect.io/manual/de-artifact/) (AI and codec residue remover) plug-ins, Hyphenated-Audio finds them where their installers put them and runs them on every stem before its own cleanup: de-leak first, then de-artifact, the order Intrect recommends. They're macOS and Windows plug-ins and need a licence. Settings stay at each plug-in's defaults, except that de-artifact's *Render offline* is switched on for the bounce. If a plug-in isn't licensed, its gapped output is detected and thrown away. Switch either off under *Advanced cleanup*, or with `--no-de-leak` / `--no-de-artifact`. A copy installed somewhere else can be pointed to with `STEMFORGE_DE_LEAK` / `STEMFORGE_DE_ARTIFACT`.
@@ -218,6 +227,7 @@ stemforge/
   intrect.py            runs Intrect de-leak / de-artifact when installed
   voicecheck/           synthetic-voice detector (model from Sun et al., MIT)
   detect/               AI Detector: engines, combined verdict, reports
+  lab/                  A/B Lab: configurations, measurements, listening copies, reports
   ui_theme.py           the black-and-neon look
   drum2midi_engine.py   runs drum2midi (optional) for drum MIDI
   pipeline.py           runs a job, writes the report and both ZIPs, reopens jobs
