@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 # Settings a recipe may set; anything it leaves out keeps the app's default.
-DEFAULTS = dict(strength=0.5, rvq=True, residue=True, resonance=True, hiss=False, deess="auto", gate="auto",
+DEFAULTS = dict(strength=0.5, declick=True, rvq=True, residue=True, resonance=True, hiss=False, deess="auto", gate="auto",
                 bleed=True, bleed_strength=0.5, air=0.5, side_hf=0.0)
 
 
@@ -57,6 +57,11 @@ RECIPES: list[Recipe] = [
            "(or a full mix to split) so the other stems can be used to find the bleed. Intrect's de-leak runs "
            "first if you own it.",
            dict(strength=0.45, bleed_strength=0.8, gate="on")),
+    Recipe("Clicks or ticks on consonants (Suno v5.5)", "symptom",
+           "Sharp sub-millisecond clicks, usually on \"tr\", \"st\" or \"k\". The Suno click remover finds them by "
+           "shape and repairs only the frequency bins they inflated, in three passes; the rest of the track isn't "
+           "touched. Light cleanup otherwise.",
+           dict(strength=0.4, declick=True)),
     Recipe("Smeared or garbled word, or a bad bar", "symptom",
            "Cleanup can't turn a garbled word into a clear one. Fix the tracks gently here, then open **AI Studio → "
            "Fix a section** on that stretch (or regenerate the passage in the generator itself).",
@@ -111,6 +116,7 @@ KEYS = {
     "hiss": "Hiss, grain or digital noise in the highs",
     "dull": "Dull, muffled or low quality",
     "bleed": "Bleed between stems (drums in the vocal…)",
+    "clicks": "Clicks or ticks on consonants (Suno v5.5)",
     "smeared": "Smeared or garbled word, or a bad bar",
     "robotic": "Robotic or auto-tuned vocal",
     "polish": "Light polish on a finished master or real recording",

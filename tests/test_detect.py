@@ -50,7 +50,7 @@ def test_verdicts_and_agreement():
     p, agree = combine([r(0.9), r(0.8), r(0.2, "evidence", 0.3), r(None, status="unavailable")])
     assert abs(p - (0.9 + 0.8 + 0.06) / 2.3) < 1e-9 and agree == "All 2 trained models lean AI."
     assert "disagree" in combine([r(0.9), r(0.1)])[1]
-    assert combine([r(None, status="error")]) == (None, "No engine could run.")
+    assert combine([r(None, status="error")]) == (None, "No detector gave a score for this file.")
 
 
 # ---------------------------------------------------------------- built-in codec fingerprint

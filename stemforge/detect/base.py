@@ -62,7 +62,7 @@ def combine(results: list[EngineResult]) -> tuple[float | None, str]:
     """Weighted mean of the engines that ran, and a line on how far they agree."""
     ran = [r for r in results if r.status == "ok" and r.p_ai is not None and r.weight > 0]
     if not ran:
-        return None, "No engine could run."
+        return None, "No detector gave a score for this file."
     w = np.array([r.weight for r in ran])
     p = float(np.sum(w * np.array([r.p_ai for r in ran])) / np.sum(w))
     models = [r for r in ran if r.kind == "model"]

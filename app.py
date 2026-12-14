@@ -125,12 +125,12 @@ def recipe_changed(label):
     o = r.options()
     return (f"<span class='step-note'>{r.advice}</span>", int(o["strength"] * 100), o["rvq"], o["residue"],
             o["resonance"], o["hiss"], o["deess"].capitalize(), o["gate"].capitalize(), o["bleed"],
-            int(o["bleed_strength"] * 100), int(o["air"] * 100), int(o["side_hf"] * 100))
+            int(o["bleed_strength"] * 100), int(o["air"] * 100), int(o["side_hf"] * 100), o["declick"])
 
 
 def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
             resonance, hiss, vst_text, drums, vocal_midi, knocks, recipe, bleed, bleed_strength, air, side_hf,
-            de_leak, de_artifact, voice_check, progress=gr.Progress()):
+            de_leak, de_artifact, voice_check, declick, progress=gr.Progress()):
     # leave every other output alone until there's a result: changing the track list here would queue a
     # "track changed" event that runs after the job and clears the players again
     blank = tuple(gr.update() for _ in range(10))
@@ -150,7 +150,7 @@ def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, d
         resonance=resonance, hiss=hiss, output_format=out_fmt.lower(),
         drum_engine=DRUM_ENGINES.get(drums, "auto"), midi_vocals=vocal_midi, guitar_knocks=knocks,
         recipe=recipe, bleed=bleed, bleed_strength=bleed_strength / 100, air=air / 100, side_hf=side_hf / 100,
-        de_leak=de_leak, de_artifact=de_artifact, voice_check=voice_check,
+        de_leak=de_leak, de_artifact=de_artifact, voice_check=voice_check, declick=declick,
         vst_paths=[l.strip() for l in (vst_text or "").splitlines() if l.strip()],
         stem_overrides=overrides,
     )
@@ -480,6 +480,10 @@ def build_ui() -> gr.Blocks:
                                 gate = gr.Radio(["Auto", "On", "Off"], value="Auto", label="Quiet the gaps (bleed)",
                                                 info="Auto = split vocal and bass stems")
                             with gr.Row():
+                                declick = gr.Checkbox(True, label="Remove Suno clicks / ticks",
+                                                      info="Sub-millisecond clicks on consonants (Suno v5.5). "
+                                                           "Only touches the clicks it finds.")
+                            with gr.Row():
                                 bleed = gr.Checkbox(True, label="Remove bleed between stems",
                                                     info="Uses the song's other stems to find what leaked in.")
                                 bleed_strength = gr.Slider(0, 100, value=50, step=5, label="Bleed removal strength")
@@ -679,11 +683,11 @@ def build_ui() -> gr.Blocks:
         files.change(preview_files, [files, folder], [table, found_msg])
         folder.change(preview_files, [files, folder], [table, found_msg])
         recipe.change(recipe_changed, recipe, [recipe_note, strength, rvq, residue, resonance, hiss, deess, gate,
-                                               bleed, bleed_strength, air, side_hf])
+                                               bleed, bleed_strength, air, side_hf, declick])
         go.click(process,
                  [files, folder, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
                   resonance, hiss, vst, drums, vocal_midi, knocks, recipe, bleed, bleed_strength, air, side_hf,
-                  de_leak, de_artifact, voice_check],
+                  de_leak, de_artifact, voice_check, declick],
                  [status, dl_stems, dl_all, pick, a_orig, a_clean, a_removed, midi_out, report, job_state, s_stem])
         pick.change(pick_stem, [pick, job_state], [a_orig, a_clean, a_removed, midi_out])
         to_studio.click(lambda name: (gr.Tabs(selected="studio"), gr.update(value=name)), pick, [tabs, s_stem])

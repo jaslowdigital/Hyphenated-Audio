@@ -33,8 +33,9 @@ class Engine:
     about = ""
 
     def result(self, **kw) -> EngineResult:
-        return EngineResult(key=self.key, name=self.name, kind=self.kind, weight=self.weight, source=self.source,
-                            licence=self.licence, **kw)
+        kw.setdefault("weight", self.weight)
+        return EngineResult(key=self.key, name=self.name, kind=self.kind, source=self.source, licence=self.licence,
+                            **kw)
 
     def ready(self) -> tuple[bool, str]:
         return True, ""
@@ -299,5 +300,38 @@ class CodecFingerprint(Engine):
         return best
 
 
-ENGINES: list[Engine] = [ArtifactNet(), Fakeprint(), SpecTTTra(), MusicForensics(), CodecFingerprint()]
+class SunoClicks(Engine):
+    key = "clicks"
+    name = "Suno click fingerprint (suno-declicker)"
+    kind = "evidence"
+    weight = 0.4
+    source = "https://github.com/PotentiallyHuman/suno-declicker"
+    licence = "MIT"
+    about = ("Looks for the sub-millisecond clicks Suno v5.5 injects, matched by spectral shape against confirmed "
+             "Suno clicks. Finding several is a strong sign of Suno; finding none says nothing (most generators, "
+             "and older Suno versions, don't make them), so then it doesn't count in the combined score.")
+
+    def run(self, mono, sr, path, allow_download, log):
+        from scipy.signal import resample_poly
+        from ..declick import detect_clicks
+        x = mono if sr == 44100 else resample_poly(mono, 44100 // np.gcd(sr, 44100), sr // np.gcd(sr, 44100))
+        clicks = detect_clicks(np.asarray(x, dtype=np.float32)[:, None], 44100)
+        minutes = max(len(x) / 44100 / 60, 1 / 60)
+        n = len(clicks)
+        if n == 0:
+            return self.result(status="ok", p_ai=None, weight=0.0, details=[
+                "No Suno v5.5-style clicks found. That doesn't point either way."])
+        rate = n / minutes
+        p = float(min(0.95, 0.6 + 0.08 * min(n, 5)))
+        sims = sorted((round(c[3], 2) for c in clicks), reverse=True)[:5]
+        when = ", ".join(f"{c[0] / 44100:.1f}s" for c in sorted(clicks)[:8])
+        return self.result(status="ok", p_ai=p, details=[
+            f"{n} click{'s' if n != 1 else ''} matching the Suno v5.5 fingerprint ({rate:.1f} per minute), at {when}"
+            + ("…" if n > 8 else "") + ".",
+            f"Closest fingerprint matches: {', '.join(map(str, sims))} (0.70 or more counts).",
+            "The Fix tracks tab removes them (Remove Suno clicks).",
+        ])
+
+
+ENGINES: list[Engine] = [ArtifactNet(), Fakeprint(), SpecTTTra(), MusicForensics(), CodecFingerprint(), SunoClicks()]
 BY_KEY = {e.key: e for e in ENGINES}

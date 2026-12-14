@@ -1,5 +1,6 @@
 """Cleanup stages, run in this order (structural first, tonal after):
 
+-2. declick         – Suno v5.5 click / tick removal (vendored from suno-declicker, see stemforge/declick.py)
 -1. de-leak, de-artifact  – Intrect's plug-ins, when installed and licensed (see stemforge/intrect.py)
 0. rvq              – remove neural-codec (RVQ) artifacts left by AI generators: frame-rate buzz,
                       frozen metallic noise floor, pre-echo, smeared transients, fake air
@@ -33,6 +34,7 @@ HOP = 512
 @dataclass
 class CleanSettings:
     strength: float = 0.5          # 0..1 overall amount
+    declick: bool = True           # remove Suno's sub-millisecond clicks / ticks
     rvq: bool = True
     rvq_rate: float | None = None  # codec frame rate in Hz; None = detect per stem
     gate: bool = False
@@ -281,6 +283,12 @@ def clean(audio: np.ndarray, sr: int, stem_type: str, settings: CleanSettings, l
     """Run the enabled stages. If `info` is given it receives details such as the codec rate used."""
     s = settings.strength
     x = audio
+    if settings.declick:
+        from .declick import declick
+        d: dict = {}
+        x = declick(x, sr, log=log, info=d)
+        if info is not None and d.get("clicks_per_pass") and d["clicks_per_pass"][0]:
+            info["clicks"] = d["clicks_per_pass"][0]
     if settings.intrect:                       # de-leak, then de-artifact: the order Intrect recommends
         from . import intrect
         for name in intrect.PLUGINS:

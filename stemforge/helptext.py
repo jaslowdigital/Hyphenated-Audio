@@ -54,7 +54,7 @@ Getting the type right matters more than any slider.
 
 _add("recipe", "Recipe and cleanup strength", """
 **What do you hear?** picks a *recipe*: starting settings for one problem (metallic sheen, watery vocals, glassy
-shimmer, grainy highs, dull sound, bleed, a garbled word, a robotic vocal, a light polish) or for the source
+shimmer, grainy highs, dull sound, bleed, Suno clicks, a garbled word, a robotic vocal, a light polish) or for the source
 (Suno, Udio, Stable Audio, MusicGen, separated stems, low-bitrate MP3). Choosing one moves the sliders and
 switches below; you can change any of them afterwards. The note under the menu says what to listen for.
 
@@ -85,6 +85,7 @@ doesn't have the problem it does very little.
 | **Remove bleed between stems** | Another instrument leaking into a stem (drums under the vocal…). Uses the song's *other* stems to learn what leaked in, and subtracts only that. <br>*Needs at least two stems of one song: several uploaded stems of equal length, or a full mix being split.* |
 | **Bleed removal strength** | How far bleed is pushed down. <br>*50 is a safe start; 70–80 for heavy bleed. Too high can thin out a part that genuinely plays with the others.* |
 | **Intrect de-leak** / **de-artifact** | Paid plug-ins, used only if installed and licensed. de-leak (bleed) runs first, then de-artifact (AI and codec residue). <br>*Greyed out when not installed. Unlicensed output is detected and skipped.* |
+| **Remove Suno clicks / ticks** | The sub-millisecond clicks Suno v5.5 injects, usually on consonants ("tr", "st", "k"). Found by shape (a match against confirmed Suno clicks) plus loudness jump and broadband flatness; repaired by pulling only the inflated frequency bins back to what the neighbouring audio predicts, in three passes. | On by default. If none are found, the track is left untouched. From suno-declicker (MIT). |
 | **Remove AI codec artifacts (RVQ)** | The fingerprint of AI generators' audio codecs: a buzz tied to the codec's frame rate, a frozen metallic noise floor, ghost pre-echo before hits, smeared drums, fake "air". <br>*On by default. Almost no effect on audio that wasn't AI-generated.* |
 | **Codec frame rate** | Which buzz rate to cancel. <br>*Leave on **Auto-detect**; the report shows what it found. 75 Hz fits most generators (EnCodec).* |
 | **De-ess** | Harsh *s*, *sh*, *t* sounds. <br>**Auto* = vocals only.* |
@@ -190,6 +191,7 @@ something different and gives its own score; the card shows them side by side an
 | **SpecTTTra** (SONICS, via AIGM Detector) | A transformer trained on 97,000 songs, 49,000 of them from Suno and Udio | trained model, if installed |
 | **Music Forensics** (Vegoni) | Rule-based signs: a hard frequency cutoff, metronomic timing, squashed dynamics, generator names in the tags | evidence, if installed |
 | **Codec fingerprint** (built in) | A narrow buzz line at a neural codec's frame rate, and a frozen metallic noise floor | evidence |
+| **Suno click fingerprint** (suno-declicker) | Sub-millisecond clicks shaped like Suno v5.5's. Several = a strong sign of Suno; none = no information, so it doesn't vote | evidence |
 
 - **The combined score** is a weighted mean: trained models count fully, evidence counts for less.
   **Likely AI** from 65 %, **likely human** at 35 % or below, **uncertain** in between.

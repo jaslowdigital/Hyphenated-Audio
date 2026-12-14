@@ -61,7 +61,7 @@ def _high_shelf(cfg, x, sr, stem_type, log, gain_db=-3.0, f0=5000.0):
 def _recipe(cfg, x, sr, stem_type, log):
     from .. import recipes
     o = recipes.get(cfg.note).options()
-    s = CleanSettings(strength=o["strength"], rvq=o["rvq"], residue=o["residue"], resonance=o["resonance"],
+    s = CleanSettings(strength=o["strength"], declick=o["declick"], rvq=o["rvq"], residue=o["residue"], resonance=o["resonance"],
                       hiss=o["hiss"], air=o["air"], side_hf=o["side_hf"],
                       deess=(o["deess"] == "on") or (o["deess"] == "auto" and stem_type == "vocals"),
                       gate=o["gate"] == "on")
@@ -69,8 +69,11 @@ def _recipe(cfg, x, sr, stem_type, log):
 
 
 def _rvq_only(cfg, x, sr, stem_type, log):
-    return clean(x, sr, stem_type, CleanSettings(strength=0.5, rvq=True, residue=False, resonance=False, air=0),
-                 log)
+    if cfg.key == "declick":
+        from ..declick import declick
+        return declick(x, sr, log=log)
+    return clean(x, sr, stem_type, CleanSettings(strength=0.5, declick=False, rvq=True, residue=False,
+                                                 resonance=False, air=0), log)
 
 
 def _intrect(cfg, x, sr, stem_type, log):
@@ -94,7 +97,9 @@ def available_configs(vst_paths: list[str] | None = None) -> list[Config]:
     out = [Config("bypass", "Bypass (control)", "control", "No processing: every measure should read as no change."),
            Config("shelf", "−3 dB high shelf (control)", "control",
                   "A plain tone change (−3 dB above 5 kHz), to show what a simple EQ scores."),
-           Config("rvq", "Hyphenated-Audio: codec removal only", "stage", "Just the AI codec (RVQ) stage.")]
+           Config("rvq", "Hyphenated-Audio: codec removal only", "stage", "Just the AI codec (RVQ) stage."),
+           Config("declick", "Suno click remover only", "stage",
+                  "Just the Suno v5.5 click / tick repair (suno-declicker).")]
     for key, label in recipes.KEYS.items():
         out.append(Config(f"recipe:{key}", f"Hyphenated-Audio: {label}", "recipe", label))
     for name, path in intrect.available().items():

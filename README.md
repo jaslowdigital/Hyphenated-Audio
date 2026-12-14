@@ -6,6 +6,7 @@ Drop in a song, a set of stems, or a ZIP folder (WAV, FLAC, MP3, AIFF, OGG, M4A)
 
 1. **Splits full songs** into vocals / drums / bass / other (optional install)
 2. **Cleans each stem** in the right order, starting from a **recipe** for what you hear (metallic sheen, watery vocals, grainy highs, bleed…) or the generator that made it (Suno, Udio, Stable Audio, MusicGen, separated stems, low-bitrate MP3):
+   - removes **Suno's clicks / ticks**: the sub-millisecond clicks Suno v5.5 puts on consonants (detection and repair from [suno-declicker](https://github.com/PotentiallyHuman/suno-declicker))
    - removes **bleed between stems** of the same song, using the other stems to work out what leaked in
    - removes **AI codec (RVQ) artifacts**: the frame-rate buzz, frozen metallic noise floor, pre-echo, smeared drum hits and fake "air" that the codecs inside Suno, Udio, MusicGen and similar tools leave behind (engine from [RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover))
    - quiets bleed in the gaps between phrases
@@ -93,6 +94,7 @@ The **3 · AI Detector** tab (or `cli.py song.mp3 --detect`) checks whether trac
 | [SpecTTTra](https://github.com/shoegazerstella/ai-music-detector) (SONICS, via AIGM Detector) | Spectro-temporal transformer trained on Suno / Udio | Install AIGM Detector yourself | MIT |
 | [Music Forensics](https://github.com/Vegoni/music-forensics) (Vegoni) | Rule-based signs: cutoff, timing, dynamics, metadata | Install it yourself (it publishes no licence) | — |
 | Codec fingerprint (built in) | Narrow codec frame-rate buzz line, frozen noise floor | Yes | MIT |
+| Suno click fingerprint ([suno-declicker](https://github.com/PotentiallyHuman/suno-declicker)) | Sub-millisecond clicks shaped like Suno v5.5's; only votes when it finds some | Yes | MIT |
 
 Only the model files are downloaded (from Hugging Face, pinned versions); **your audio never leaves the computer**. Intrect also runs ArtifactNet online at [demo.intrect.io](https://demo.intrect.io/), which uploads the file, so Hyphenated-Audio only links to it. Detection is an estimate, not proof: the models were trained on 2023–2025 generators and can be wrong on newer ones, on heavily processed audio, and on human music that shares the same traits.
 
@@ -222,6 +224,7 @@ stemforge/
   rvq/                  AI codec (RVQ) artifact removal, engine from RVQ Artifact Remover (MIT)
   transcribe.py         Basic Pitch + drum transcription, instrument patches from stem names, tempo
   knocks.py             guitar body knocks: detect, keep out of MIDI, save as audio
+  declick.py            Suno v5.5 click / tick removal (from suno-declicker)
   bleed.py              bleed removal between stems of one song
   recipes.py            starting settings by symptom and by generator
   intrect.py            runs Intrect de-leak / de-artifact when installed
@@ -255,6 +258,6 @@ tests/                  synthetic-audio tests, plus a fake ACE-Step server (pyth
 
 ## Credits
 
-[ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5) (ACE-Step team, MIT; runs as its own server, not bundled) · [Synthetic-Voice-Detection-Vocoder-Artifacts](https://github.com/csun22/Synthetic-Voice-Detection-Vocoder-Artifacts) (Chengzhe Sun et al., MIT; model code included in `stemforge/voicecheck/`, weights not bundled) · Intrect [de-leak](https://intrect.io/manual/de-leak-rt/) and [de-artifact](https://intrect.io/manual/de-artifact/) (paid plug-ins, used when installed; not bundled) · [RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover) (leckminartor, MIT; its engine is included in `stemforge/rvq/` with its licence) · [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify, Apache-2.0) · [drum2midi](https://github.com/miraer/drum2midi) (MIT code, non-commercial models; optional, not bundled) · [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) · [Demucs](https://github.com/facebookresearch/demucs) · [Pedalboard](https://github.com/spotify/pedalboard) · [Gradio](https://gradio.app) · [librosa](https://librosa.org)
+[ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5) (ACE-Step team, MIT; runs as its own server, not bundled) · [Synthetic-Voice-Detection-Vocoder-Artifacts](https://github.com/csun22/Synthetic-Voice-Detection-Vocoder-Artifacts) (Chengzhe Sun et al., MIT; model code included in `stemforge/voicecheck/`, weights not bundled) · Intrect [de-leak](https://intrect.io/manual/de-leak-rt/) and [de-artifact](https://intrect.io/manual/de-artifact/) (paid plug-ins, used when installed; not bundled) · [RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover) (leckminartor, MIT; its engine is included in `stemforge/rvq/` with its licence) · [suno-declicker](https://github.com/PotentiallyHuman/suno-declicker) (PotentiallyHuman, MIT per its README; detection and repair included in `stemforge/declick.py`) · [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify, Apache-2.0) · [drum2midi](https://github.com/miraer/drum2midi) (MIT code, non-commercial models; optional, not bundled) · [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) · [Demucs](https://github.com/facebookresearch/demucs) · [Pedalboard](https://github.com/spotify/pedalboard) · [Gradio](https://gradio.app) · [librosa](https://librosa.org)
 
 MIT licensed. See [LICENSE](LICENSE).

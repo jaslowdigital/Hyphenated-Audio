@@ -70,7 +70,7 @@ def report_md(reports: list[DetectionReport]) -> str:
                   + f" · {rep.duration_s:.0f} s", "", rep.agreement, "",
                   "| Engine | Type | Score | Verdict | Status |", "|---|---|---|---|---|"]
         for r in rep.engines:
-            score = f"{r.p_ai:.0%}" if r.p_ai is not None else "—"
+            score = f"{r.p_ai:.0%}" if r.p_ai is not None else ("none found" if r.status == "ok" else "—")
             kind = "trained model" if r.kind == "model" else "evidence"
             status = "ran" if r.status == "ok" else ("not available" if r.status == "unavailable" else "error")
             lines.append(f"| {r.name} | {kind} | {score} | {r.verdict} | {status} |")
