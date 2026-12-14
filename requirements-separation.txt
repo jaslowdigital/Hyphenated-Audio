@@ -1,0 +1,3 @@
+# Optional: split full songs into vocals / drums / bass / other.
+# CPU version. For an NVIDIA GPU use:  pip install "audio-separator[gpu]"
+audio-separator[cpu]>=0.30

@@ -1,0 +1,11 @@
+services:
+  stemforge:
+    build: .
+    ports:
+      - "7860:7860"
+    environment:
+      STEMFORGE_USER: stemforge
+      STEMFORGE_PASSWORD: change-me      # required when the site is reachable from other computers
+    volumes:
+      - ./output:/app/output
+    restart: unless-stopped
