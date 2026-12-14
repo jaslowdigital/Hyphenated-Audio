@@ -21,6 +21,7 @@ import gradio as gr
 from stemforge import __version__
 from stemforge.acestep import (REPLACES_STEM, TASK_HELP, TASKS, TRACK_NAMES, AceStepClient, AceStepError,
                                AceStepRequest, status_text)
+from stemforge import drum2midi_engine
 from stemforge.ingest import STEM_TYPES, collect_inputs
 from stemforge.pipeline import JobOptions, load_job, run_job
 from stemforge.separate import available_backend
@@ -55,7 +56,8 @@ def status_chips() -> str:
     sep = available_backend()
     return " · ".join([
         f"Stem splitting: **{sep}**" if sep else "Stem splitting: **not installed**",
-        "MIDI: **ready**" if basic_pitch_available() else "MIDI for melodic parts: **not installed**",
+        "MIDI (Basic Pitch): **ready**" if basic_pitch_available() else "MIDI for melodic parts: **not installed**",
+        "Drum MIDI: **drum2midi**" if drum2midi_engine.available() else "Drum MIDI: built-in",
         status_text(),
     ])
 
@@ -105,8 +107,11 @@ def preview_files(files):
     return gr.update(value=rows, visible=True), msg
 
 
+DRUM_ENGINES = {"Auto (drum2midi if installed)": "auto", "Built-in (fast)": "builtin", "drum2midi": "drum2midi"}
+
+
 def process(files, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
-            resonance, hiss, vst_text, progress=gr.Progress()):
+            resonance, hiss, vst_text, drums, vocal_midi, knocks, progress=gr.Progress()):
     # leave every other output alone until there's a result: changing the track list here would queue a
     # "track changed" event that runs after the job and clears the players again
     blank = tuple(gr.update() for _ in range(10))
@@ -123,6 +128,7 @@ def process(files, table, strength, split, do_clean, do_midi, out_fmt, deess, ga
         strength=strength / 100, split_mixes=split, clean_audio=do_clean, make_midi=do_midi,
         deess=deess.lower(), gate=gate.lower(), rvq=rvq, rvq_rate=CODEC_RATES.get(rvq_rate), residue=residue,
         resonance=resonance, hiss=hiss, output_format=out_fmt.lower(),
+        drum_engine=DRUM_ENGINES.get(drums, "auto"), midi_vocals=vocal_midi, guitar_knocks=knocks,
         vst_paths=[l.strip() for l in (vst_text or "").splitlines() if l.strip()],
         stem_overrides=overrides,
     )
@@ -308,6 +314,18 @@ def build_ui() -> gr.Blocks:
                             vst = gr.Textbox(label="Your own VST3 / AU plugins (optional, one path per line)", lines=2,
                                              placeholder=r"C:\Program Files\Common Files\VST3\SomePlugin.vst3",
                                              info="Runs after the built-in cleanup with each plugin's default settings.")
+                        with gr.Accordion("MIDI", open=False):
+                            drums = gr.Radio(list(DRUM_ENGINES), value="Auto (drum2midi if installed)",
+                                             label="Drum MIDI",
+                                             info="drum2midi writes the full kit (toms, open/pedal hats, ride, crash, "
+                                                  "ghost notes) but is slower and an optional install; see Help.")
+                            with gr.Row():
+                                vocal_midi = gr.Checkbox(True, label="Make MIDI for vocals",
+                                                         info="Off = keep vocals as audio only: the words and rasp "
+                                                              "don't survive MIDI anyway.")
+                                knocks = gr.Checkbox(True, label="Guitar body knocks: keep out of MIDI, save as audio",
+                                                     info="Stops knocks and slaps turning into false notes, and "
+                                                          "gives you the knocks as their own track.")
                         go = gr.Button("Fix my tracks", variant="primary", elem_classes="big-btn")
 
                     with gr.Column(scale=6):
@@ -387,7 +405,7 @@ def build_ui() -> gr.Blocks:
         files.change(preview_files, files, [table, found_msg])
         go.click(process,
                  [files, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
-                  resonance, hiss, vst],
+                  resonance, hiss, vst, drums, vocal_midi, knocks],
                  [status, dl_stems, dl_all, pick, a_orig, a_clean, a_removed, midi_out, report, job_state, s_stem])
         pick.change(pick_stem, [pick, job_state], [a_orig, a_clean, a_removed, midi_out])
         to_studio.click(lambda name: (gr.Tabs(selected="studio"), gr.update(value=name)), pick, [tabs, s_stem])
@@ -416,6 +434,25 @@ HELP = """
 4. **Download.** *Fixed tracks* is one file per track (FLAC or WAV) plus MIDI, ready for your DAW.
    *Everything* also has the originals, what was removed, every AI take and the report. Both update whenever you
    keep an AI take.
+
+## MIDI for acoustic tracks
+
+- Convert each instrument from its own stem: guitar and upright bass separately. Name the files
+  (`Upright Bass.wav`, `Acoustic Guitar.wav`, `Nylon Guitar.flac`…) and each MIDI file gets a matching
+  General MIDI sound; in your DAW, load your own sampled instruments on them.
+- Keep the original vocal: switch off **Make MIDI for vocals** under *MIDI*. A melody line can't carry the
+  words or the rasp.
+- If the guitar stem has body knocks or slaps, leave **Guitar body knocks** on. Knocks that cut a ringing note
+  are joined back up, stray false notes are dropped, and the knocks come out as their own audio track
+  (`<guitar> knocks`) so you keep their sound. Listen around those hits anyway.
+
+## Drum MIDI with drum2midi (optional)
+
+[drum2midi](https://github.com/miraer/drum2midi) writes a full General MIDI kit from a drum stem: kick, snare,
+three toms, closed / pedal / open hi-hat, crash, ride and ghost notes, with velocities. Install it with
+**`Install drum2midi.bat`** (Windows) or **`./install_drum2midi.sh`** (Mac / Linux); StemForge then uses it for
+every drum stem. It's much slower than the built-in detector, especially without a GPU.
+Its code is MIT, but **the models it downloads are for non-commercial use only** (see its licence notes).
 
 ## Setting up ACE-Step
 

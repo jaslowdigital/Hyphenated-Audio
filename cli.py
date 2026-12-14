@@ -2,9 +2,11 @@
     python cli.py song.wav
     python cli.py stems.zip --strength 40 --no-midi
     python cli.py suno_track.wav --codec-rate 75
+    python cli.py guitar.wav bass.wav vocals.wav --midi-only        # just MIDI, into ./midi
 """
 
 import argparse
+import shutil
 from pathlib import Path
 
 from stemforge.pipeline import JobOptions, run_job
@@ -23,13 +25,38 @@ def main():
     ap.add_argument("--codec-rate", type=float, default=None,
                     help="codec frame rate in Hz, e.g. 75 for EnCodec (default: detect)")
     ap.add_argument("--vst", action="append", default=[], help="path to a VST3/AU plugin (repeatable)")
+    m = ap.add_argument_group("MIDI")
+    m.add_argument("--midi-only", action="store_true",
+                   help="no splitting or cleanup: convert each file to MIDI as it is, and copy the .mid files "
+                        "into --midi-dir")
+    m.add_argument("--midi-dir", default="midi", help="where --midi-only puts the .mid files (default ./midi)")
+    m.add_argument("--drums", choices=["auto", "builtin", "drum2midi"], default="auto",
+                   help="drum MIDI engine (auto = drum2midi if installed)")
+    m.add_argument("--no-vocal-midi", action="store_true", help="keep vocals as audio only")
+    m.add_argument("--no-knocks", action="store_true",
+                   help="don't look for guitar body knocks (they're kept out of the MIDI and saved as audio)")
     a = ap.parse_args()
+    if a.midi_only:
+        a.no_split, a.no_clean, a.no_midi = True, True, False
 
     opts = JobOptions(strength=a.strength / 100, split_mixes=not a.no_split, clean_audio=not a.no_clean,
                       make_midi=not a.no_midi, vst_paths=a.vst, rvq=not a.no_rvq, rvq_rate=a.codec_rate,
-                      output_format=a.format)
+                      output_format=a.format, drum_engine=a.drums, midi_vocals=not a.no_vocal_midi,
+                      guitar_knocks=not a.no_knocks)
     res = run_job(a.inputs, Path(a.out), opts, log=print,
                   progress=lambda f, m: print(f"[{int(f * 100):3d}%] {m}"))
+    if a.midi_only:
+        dest = Path(a.midi_dir)
+        dest.mkdir(parents=True, exist_ok=True)
+        for p in sorted((res.job_dir / "midi").glob("*.mid")):
+            shutil.copy2(p, dest / p.name)
+        print(f"\nMIDI files in {dest.resolve()}")
+        for r in res.stems:
+            if r.midi:
+                print(f"  {r.midi.name:40s} {r.notes:5d} notes  ({r.stem_type})")
+            elif r.source == "knocks":
+                print(f"  {r.final.name:40s} body knocks, kept as audio")
+        return
     print(f"\nFixed tracks: {res.stems_zip}\nEverything:   {res.zip_path}")
 
 

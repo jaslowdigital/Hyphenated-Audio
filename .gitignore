@@ -11,3 +11,4 @@ output/
 .gradio/
 ace-step/
 ace-step-models/
+drum2midi/

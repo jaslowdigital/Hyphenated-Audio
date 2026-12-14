@@ -12,7 +12,11 @@ Drop in a song, a set of stems, or a ZIP folder (WAV, FLAC, MP3, AIFF, OGG, M4A)
    - **de-esses** harsh s / sh / t on vocals
    - dips **ringing** frequencies
    - optionally runs **your own VST3 / AU plugins** (for example a commercial de-artifact plugin)
-3. **Makes MIDI** for every stem: melody, chords and bass with Spotify's Basic Pitch, drums with a built-in kick / snare / hi-hat detector, all at the song's detected tempo so it snaps to your DAW grid
+3. **Makes MIDI** for every stem, at the song's detected tempo so it snaps to your DAW grid:
+   - melody, chords and bass with Spotify's [Basic Pitch](https://github.com/spotify/basic-pitch), with a matching instrument sound picked from the stem's name (`Upright Bass` → acoustic bass, `Nylon Guitar` → nylon guitar…)
+   - drums as a full General MIDI kit with [drum2midi](https://github.com/miraer/drum2midi) (optional install), or a built-in kick / snare / hi-hat detector
+   - **guitar body knocks** kept out of the MIDI (no false notes around the hits) and saved as their own audio track
+   - vocals can stay audio only, so you keep the words and the rasp
 4. Lets you **compare Before / After / Removed** in the browser
 5. **AI Studio** (optional, powered by [ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5)): pick a track and let the model
    - **fix a section**: regenerate a slurred word, a glitch or a bad bar, and keep the rest of the track exactly as it was
@@ -58,6 +62,17 @@ The first run downloads ACE-Step into an `ace-step` folder next to StemForge and
 
 *Fix a section* and *Re-render* work with the default turbo model. *Extract one instrument* and *Add a backing band* need a base model on the server (`acestep-v15-base` or `acestep-v15-xl-base`, see ACE-Step's docs).
 
+### Drum MIDI with drum2midi (optional)
+
+[drum2midi](https://github.com/miraer/drum2midi) turns a drum stem into a full kit: kick, snare, three toms, closed / pedal / open hi-hat, crash, ride and ghost notes, with velocities. StemForge uses it for every drum stem once it's installed, and falls back to its built-in detector if it isn't (or if a conversion fails).
+
+- **Windows:** double-click **`Install drum2midi.bat`**
+- **Mac / Linux:** run **`./install_drum2midi.sh`** (Linux needs `build-essential` and `python3-dev` first)
+
+It installs into a `drum2midi` folder with its own Python (about 3 GB with PyTorch and its models) and is much slower than the built-in detector, especially without a GPU. Already have it somewhere else? Set `STEMFORGE_DRUM2MIDI` to its folder.
+
+> **Licence:** drum2midi's code is MIT, but the models it downloads by default (ADTOF and others) are **non-commercial only**, so the assembled drum pipeline is for non-commercial use. See its [THIRD-PARTY-NOTICES](https://github.com/miraer/drum2midi/blob/main/THIRD-PARTY-NOTICES.md).
+
 ### Command line (batch jobs)
 ```bash
 .venv/bin/python cli.py "My Song.wav" --strength 40
@@ -66,6 +81,14 @@ The first run downloads ACE-Step into an `ace-step` folder next to StemForge and
 .venv/bin/python cli.py "My Song.wav" --no-rvq            # skip AI codec artifact removal
 .venv/bin/python cli.py stems.zip --format flac             # FLAC instead of WAV
 ```
+
+**Just MIDI for a few stems** (no splitting or cleanup), into a `midi` folder:
+
+```bash
+.venv/bin/python cli.py guitar.wav "upright bass.wav" vocals.wav --midi-only --no-vocal-midi
+```
+
+`--drums builtin|drum2midi` picks the drum engine and `--no-knocks` turns off the guitar knock filter. Basic Pitch's own command also works in StemForge's environment, if you want its raw output: `.venv/bin/basic-pitch midi guitar.wav bass.wav` (make the `midi` folder first).
 
 ---
 
@@ -100,6 +123,13 @@ Processing is CPU/GPU heavy, so for a public site use a machine with a GPU and k
 - Before/After are **loudness-matched**, so you're comparing tone, not volume.
 - **Fixing a section with AI:** set the start and end a little wider than the problem, describe the sound, and put the corrected words in *Lyrics*. Generate 2–4 takes and keep the best. Only that section changes: StemForge splices it in with short crossfades and keeps the replaced version in `history/`.
 - **AI codec artifact removal** is on by default and runs first. It measures before it changes anything, so it does little to audio that isn't AI-generated. Leave the codec frame rate on **Auto-detect**: the report shows which rate it found and how much buzz and frozen noise were removed from each stem. Turn it off under **Advanced** if a stem starts sounding dull at the top.
+
+### MIDI for acoustic tracks
+
+- **Convert each instrument from its own stem**: the guitar and the upright bass separately. Name the files after the instrument (`Upright Bass.wav`, `Acoustic Guitar.flac`) and each MIDI file gets a matching General MIDI sound, ready for your own sampled instruments.
+- **Keep the original vocal** for the words and the rasp: switch off *Make MIDI for vocals* (or use `--no-vocal-midi`). The vocal still comes back cleaned in the download.
+- **Guitar body knocks**: with the knock filter on (the default), a knock that cuts a ringing note gets the note joined back up, and stray false notes at knocks are dropped. The knocks themselves come out as `<guitar> knocks`, so you keep their sound as audio. It's tuned to keep real notes, so listen around the hits anyway.
+- **Prefer a desktop app?** [Skynr MIDI](https://github.com/skynrlabs/SkynrMidi) (paid, closed source; Windows, Mac and Linux) also uses Basic Pitch and takes drag-and-drop stems. StemForge's *Fixed tracks* download drops straight into it.
 
 ### What it can't do
 - **Fix performances with cleanup alone.** Slurred or wrong words, pitch wobble and timing drift need to be regenerated (AI Studio's *Fix a section* is made for that) or re-recorded. Songs that lose their structure usually need a new generation.
@@ -136,11 +166,14 @@ stemforge/
   separate.py           stem splitting (audio-separator / Demucs)
   clean.py              cleanup chain: AI codec artifacts, gap gate, shimmer, de-esser, resonance, VST hosting
   rvq/                  AI codec (RVQ) artifact removal, engine from RVQ Artifact Remover (MIT)
-  transcribe.py         Basic Pitch + drum transcription, tempo
+  transcribe.py         Basic Pitch + drum transcription, instrument patches from stem names, tempo
+  knocks.py             guitar body knocks: detect, keep out of MIDI, save as audio
+  drum2midi_engine.py   runs drum2midi (optional) for drum MIDI
   pipeline.py           runs a job, writes the report and both ZIPs, reopens jobs
   acestep.py            client for the ACE-Step 1.5 REST API (AI Studio)
   studio.py             AI Studio: generate takes, keep one (replace / add a stem, splice a section, redo MIDI)
 Start ACE-Step.bat      downloads and starts ACE-Step (Windows); start_acestep.sh for Mac / Linux
+Install drum2midi.bat   downloads and installs drum2midi (Windows); install_drum2midi.sh for Mac / Linux
 tests/                  synthetic-audio tests, plus a fake ACE-Step server (python -m pytest)
 ```
 
@@ -153,11 +186,14 @@ tests/                  synthetic-audio tests, plus a fake ACE-Step server (pyth
 | A VST plugin won't load | Use the full path to the `.vst3` file. The plugin must match your computer (64-bit, Apple Silicon or Intel), and some plugins need to be activated in a DAW first |
 | Very slow | Splitting full songs is the slow step. Upload stems, or use an NVIDIA GPU |
 | Port 7860 busy | `python app.py --port 7870` |
+| Drum MIDI only has kick, snare and hi-hat | That's the built-in detector. Install drum2midi for the full kit |
+| drum2midi failed | StemForge falls back to the built-in detector and logs drum2midi's last lines. Check its setup with `drum2midi/.venv/bin/python drum2midi/setup_env.py --check` (Windows: `drum2midi\.venv\Scripts\python.exe`) |
+| False notes around guitar knocks | Make sure the stem's type is **guitar** and *Guitar body knocks* is on |
 | AI Studio says "not connected" | Start ACE-Step (`Start ACE-Step.bat` / `./start_acestep.sh`), wait until it says the API is running, then press **Check connection** |
 | ACE-Step job failed | The first job loads the models and can take minutes. *Extract* and *Add a backing band* need a base model on the server. See ACE-Step's [GPU troubleshooting](https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/GPU_TROUBLESHOOTING.md) |
 
 ## Credits
 
-[ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5) (ACE-Step team, MIT; runs as its own server, not bundled) · [RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover) (leckminartor, MIT; its engine is included in `stemforge/rvq/` with its licence) · [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify, Apache-2.0) · [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) · [Demucs](https://github.com/facebookresearch/demucs) · [Pedalboard](https://github.com/spotify/pedalboard) · [Gradio](https://gradio.app) · [librosa](https://librosa.org)
+[ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5) (ACE-Step team, MIT; runs as its own server, not bundled) · [RVQ Artifact Remover](https://github.com/leckminartor/rvq-artifact-remover) (leckminartor, MIT; its engine is included in `stemforge/rvq/` with its licence) · [Basic Pitch](https://github.com/spotify/basic-pitch) (Spotify, Apache-2.0) · [drum2midi](https://github.com/miraer/drum2midi) (MIT code, non-commercial models; optional, not bundled) · [audio-separator](https://github.com/nomadkaraoke/python-audio-separator) · [Demucs](https://github.com/facebookresearch/demucs) · [Pedalboard](https://github.com/spotify/pedalboard) · [Gradio](https://gradio.app) · [librosa](https://librosa.org)
 
 MIT licensed. See [LICENSE](LICENSE).

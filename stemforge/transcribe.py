@@ -1,9 +1,11 @@
-"""Audio -> MIDI. Pitched stems use Spotify's Basic Pitch; drums use a built-in onset detector
+"""Audio -> MIDI. Pitched stems use Spotify's Basic Pitch (https://github.com/spotify/basic-pitch, Apache-2.0).
+Drums use drum2midi when it's installed (full kit, see drum2midi_engine.py), otherwise a built-in onset detector
 (kick / snare / hi-hat). Output MIDI carries the detected tempo so it lines up with a DAW grid."""
 
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +23,32 @@ STEM_MIDI = {
 }
 
 KICK, SNARE, HAT = 36, 38, 42
+
+# A stem's name can say more than its type: an upright bass wants an acoustic-bass patch, not a finger bass.
+# First match wins. General MIDI program numbers (0-based).
+NAME_PROGRAMS = [
+    (("upright", "double bass", "doublebass", "contrabass", "acoustic bass", "standup"), 32),   # Acoustic Bass
+    (("fretless",), 35),
+    (("808", "sub bass", "synth bass"), 38),                                                    # Synth Bass 1
+    (("nylon", "classical"), 24),                                                               # Nylon guitar
+    (("acoustic", "steel string", "12 string", "12-string"), 25),                               # Steel guitar
+    (("electric guitar", "clean guitar", "jazz guitar"), 26),
+    (("dist", "overdrive", "crunch"), 30),
+    (("rhodes", "epiano", "e-piano", "wurli"), 4),
+    (("organ",), 16),
+    (("violin", "fiddle"), 40),
+    (("cello",), 42),
+    (("mandolin", "banjo"), 105),                                                               # Banjo
+]
+
+
+def gm_program(name: str, stem_type: str) -> int:
+    """General MIDI program for a stem, from its name when that's specific, else from its type."""
+    low = " " + re.sub(r"[_\-.]+", " ", name.lower()) + " "
+    for words, program in NAME_PROGRAMS:
+        if any(w in low for w in words):
+            return program
+    return STEM_MIDI.get(stem_type, STEM_MIDI["other"])["program"]
 
 
 def basic_pitch_available() -> bool:
@@ -44,14 +72,38 @@ def estimate_tempo(audio: np.ndarray, sr: int) -> float:
         return 120.0
 
 
+DRUM_ENGINES = ("auto", "builtin", "drum2midi")
+
+
 def transcribe(wav_path: Path, audio: np.ndarray, sr: int, stem_type: str, tempo: float,
-               log=print) -> pretty_midi.Instrument | None:
+               log=print, drum_engine: str = "auto", knocks: np.ndarray | None = None,
+               name: str = "") -> pretty_midi.Instrument | None:
+    """MIDI for one stem. `knocks` (guitar body hits from knocks.detect_knocks) are kept out of the notes."""
     if stem_type == "drums":
+        if drum_engine in ("auto", "drum2midi"):
+            from . import drum2midi_engine
+            if drum2midi_engine.available():
+                inst = drum2midi_engine.transcribe(wav_path, tempo, log)
+                if inst is not None:
+                    return inst
+            elif drum_engine == "drum2midi":
+                log("drum2midi isn't installed; using the built-in drum detector. See README: drum2midi.")
         return transcribe_drums(audio, sr)
     if not basic_pitch_available():
         log("Basic Pitch is not installed, so pitched stems can't become MIDI. Re-run the setup script.")
         return None
-    return _basic_pitch(wav_path, stem_type, log)
+    inst = _basic_pitch(wav_path, stem_type, log)
+    if inst is None:
+        return None
+    if name:
+        inst.program = gm_program(name, stem_type)
+    if knocks is not None and len(knocks):
+        from .knocks import fix_knock_notes
+        inst.notes, joined, dropped = fix_knock_notes(inst.notes, knocks)
+        if joined or dropped:
+            log(f"{name or stem_type}: {len(knocks)} body knocks found; re-joined {joined} notes they cut "
+                f"and dropped {dropped} false notes")
+    return inst
 
 
 def _basic_pitch(wav_path: Path, stem_type: str, log) -> pretty_midi.Instrument | None:

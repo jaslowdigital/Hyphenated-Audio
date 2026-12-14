@@ -13,6 +13,7 @@ from . import __version__
 from .audio_io import SAMPLE_RATE, load_audio, match_loudness, probe, save_wav
 from .clean import CleanSettings, clean, default_settings
 from .ingest import InputFile, collect_inputs
+from .knocks import detect_knocks, knock_audio
 from .separate import separate
 from .transcribe import estimate_tempo, transcribe, write_midi
 
@@ -32,6 +33,9 @@ class JobOptions:
     hiss: bool = False
     vst_paths: list[str] = field(default_factory=list)
     output_format: str = "wav"          # wav / flac (both 24-bit)
+    drum_engine: str = "auto"           # auto (drum2midi if installed) / builtin / drum2midi
+    midi_vocals: bool = True            # False: keep vocals as audio only (words and rasp don't survive MIDI)
+    guitar_knocks: bool = True          # find body knocks on guitar stems: keep them out of the MIDI, save as audio
     stem_overrides: dict[str, str] = field(default_factory=dict)   # file name -> stem type
 
 
@@ -46,7 +50,7 @@ class StemResult:
     notes: int = 0
     steps: list[str] = field(default_factory=list)
     rvq: dict = field(default_factory=dict)   # codec rate and before/after metrics, if that stage ran
-    source: str = "upload"                    # upload / ai (a stem ACE-Step generated)
+    source: str = "upload"                    # upload / ai (ACE-Step generated) / knocks (split from a guitar)
 
     @property
     def final(self) -> Path:
@@ -136,15 +140,30 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
         else:
             audio_for_midi, path_for_midi = audio, r.original
 
-        if opts.make_midi:
+        knocks = None
+        knock_stem = None
+        if opts.guitar_knocks and f.stem_type == "guitar":
+            knocks = detect_knocks(audio_for_midi, SAMPLE_RATE)
+            if len(knocks):
+                knock_stem = StemResult(
+                    name=f"{f.name} knocks", stem_type="other", source="knocks",
+                    original=save_wav(job_dir / "cleaned" / f"{f.name} knocks{ext}",
+                                      knock_audio(audio_for_midi, SAMPLE_RATE, knocks)),
+                    steps=[f"{len(knocks)} body knocks split from {f.name}"])
+                r.steps.append(f"{len(knocks)} knocks kept out of MIDI")
+
+        if opts.make_midi and (opts.midi_vocals or f.stem_type != "vocals"):
             progress(base + 0.35 / len(stems), f"Writing MIDI for {f.name}")
-            inst = transcribe(path_for_midi, audio_for_midi, SAMPLE_RATE, f.stem_type, tempo, log)
+            inst = transcribe(path_for_midi, audio_for_midi, SAMPLE_RATE, f.stem_type, tempo, log,
+                              drum_engine=opts.drum_engine, knocks=knocks, name=f.name)
             if inst is not None and inst.notes:
                 inst.name = f.name
                 r.midi = write_midi([inst], tempo, job_dir / "midi" / f"{f.name}.mid")
                 r.notes = len(inst.notes)
                 midi_parts.append(inst)
         results.append(r)
+        if knock_stem:
+            results.append(knock_stem)
 
     if len(midi_parts) > 1:
         write_midi(midi_parts, tempo, job_dir / "midi" / "_all_stems.mid")

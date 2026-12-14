@@ -119,8 +119,15 @@ def _splice(current: np.ndarray, ai: np.ndarray, start: float, end: float | None
 
 
 def _remake_midi(job: JobResult, stem: StemResult, log) -> None:
+    if stem.source == "knocks" or (stem.stem_type == "vocals" and not job.opts.midi_vocals):
+        return
     audio = load_audio(stem.final)
-    inst = transcribe(stem.final, audio, SAMPLE_RATE, stem.stem_type, job.tempo, log)
+    knocks = None
+    if job.opts.guitar_knocks and stem.stem_type == "guitar":
+        from .knocks import detect_knocks
+        knocks = detect_knocks(audio, SAMPLE_RATE)
+    inst = transcribe(stem.final, audio, SAMPLE_RATE, stem.stem_type, job.tempo, log,
+                      drum_engine=job.opts.drum_engine, knocks=knocks, name=stem.name)
     if inst is not None and inst.notes:
         inst.name = stem.name
         stem.midi = write_midi([inst], job.tempo, job.job_dir / "midi" / f"{stem.name}.mid")

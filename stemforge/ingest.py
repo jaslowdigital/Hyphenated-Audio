@@ -14,7 +14,7 @@ MAX_ZIP_BYTES = 8 * 1024**3  # refuse zip bombs larger than 8 GB unpacked
 STEM_KEYWORDS = {
     "vocals": ["vocal", "vox", "voice", "lead", "backing", "bgv", "choir", "acapella", "acappella", "sing"],
     "drums": ["drum", "kick", "snare", "hat", "perc", "cymbal", "tom", "beat", "clap", "808"],
-    "bass": ["bass", "sub"],
+    "bass": ["bass", "sub", "upright", "contrabass", "doublebass", "standup"],
     "piano": ["piano", "keys", "rhodes", "organ", "epiano"],
     "guitar": ["guitar", "gtr", "acoustic"],
     "synth": ["synth", "pad", "lead_synth", "arp", "pluck", "strings", "string", "brass", "horn"],
