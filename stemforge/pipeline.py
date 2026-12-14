@@ -163,7 +163,7 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
             r.removed = save_wav(job_dir / "removed" / f"{f.name}_removed{ext}", audio - cleaned)
             rvq_label = f"codec artifacts ({info['rvq_rate']:g} Hz)" if "rvq_rate" in info else "codec artifacts"
             r.steps = [k for k, on in [(f"bleed removed ({bleed_db.get(f.name, -120):.0f} dB)", bleed_db.get(f.name, -120) > -30)]
-                       + [(f"Suno clicks ({info['clicks']})", "clicks" in info)]
+                       + [(f"Suno clicks ({info.get('clicks', 0)})", "clicks" in info)]
                        + [(n, True) for n in info.get("intrect", [])]
                        + [(rvq_label, s.rvq), ("bleed gate", s.gate), ("hiss", s.hiss), ("shimmer", s.residue),
                           ("de-ess", s.deess), ("resonance", s.resonance),

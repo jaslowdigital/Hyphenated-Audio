@@ -134,7 +134,7 @@ def test_full_report_with_all_engines(standin_models):
                  "not proof", det.WEB_DEMO):
         assert word in md
     data = json.loads(det.report_json([rep]))
-    assert data[0]["file"] == "song.wav" and len(data[0]["engines"]) == 5
+    assert data[0]["file"] == "song.wav" and len(data[0]["engines"]) == len(det.ENGINES)
 
 
 def test_model_not_downloaded_is_reported_not_fatal(tmp_path, monkeypatch):
