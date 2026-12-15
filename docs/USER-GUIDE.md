@@ -235,14 +235,20 @@ reproduced here; see their study for those.
 
 ## Optional add-ons
 
+**The full install** (the default answer during setup) puts in everything below in one go. To add or retry a
+part later: `.venv/bin/python scripts/install_extras.py --only <part>` (Windows:
+`.venv\Scripts\python.exe scripts\install_extras.py`), where part is torch, separation, spectttra, forensics,
+deshimmer, models, drum2midi or acestep. Once ACE-Step is installed, starting Hyphenated-Audio starts it too.
+
 | Add-on | What it adds | How to get it |
 |---|---|---|
-| **Stem splitting** | Splits full songs into stems | Answer *yes* when the setup script asks |
-| **ACE-Step** | AI Studio | *Start ACE-Step.bat* / `./start_acestep.sh` |
-| **drum2midi** | Full drum kit MIDI | *Install drum2midi.bat* / `./install_drum2midi.sh` (its models are non-commercial) |
-| **Voice check** | Synthetic-voice score for vocals | Install PyTorch, then `python -m stemforge.voicecheck --download` (see README) |
+| **Stem splitting** | Splits full songs into stems | Full install, or `--only separation` |
+| **ACE-Step** | AI Studio | Full install, or `--only acestep` (also *Start ACE-Step.bat* / `./start_acestep.sh`) |
+| **drum2midi** | Full drum kit MIDI | Full install, or `--only drum2midi` (its models are non-commercial) |
+| **Voice check** | Synthetic-voice score for vocals | Full install (`--only torch models`) |
+| **SpecTTTra**, **Music Forensics** | Two more AI Detector checks | Full install, or `--only spectttra forensics` |
 | **Intrect de-leak / de-artifact** | Paid bleed and artifact removers | Install them from Intrect; found automatically |
-| **Deshimmer** | Shimmer, whine and swish repair with its own auto-analysis | `pip install git+https://github.com/TheApeMachine/deshimmer` (needs Numba) |
+| **Deshimmer** | Shimmer, whine and swish repair with its own auto-analysis | Full install, or `--only deshimmer` |
 
 ## Common questions
 

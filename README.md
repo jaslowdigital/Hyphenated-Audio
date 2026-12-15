@@ -48,7 +48,7 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 ### Windows
 1. Install **Python 3.11** from [python.org](https://www.python.org/downloads/). On the first screen, tick **"Add python.exe to PATH"**.
 2. Download this repo (green **Code** button → **Download ZIP**, then unzip it), or `git clone` it.
-3. Double-click **`Hyphenated-Audio.bat`**. The first run installs everything (5–15 minutes). After that, it opens in your browser in a few seconds.
+3. Double-click **`Hyphenated-Audio.bat`**. The first run sets everything up (see *Full install* below). After that, it opens in your browser in a few seconds.
 
 ### Mac
 1. Install Python 3.11 from [python.org](https://www.python.org/downloads/), or run `brew install python@3.11 ffmpeg`.
@@ -60,7 +60,32 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 ./start.sh
 ```
 
-During setup you'll be asked whether to install **stem splitting**. Say yes if you'll upload full songs. It's a large download, and it runs much faster with an NVIDIA GPU.
+### Full install (the default)
+
+Setup asks one question: **Install everything? (Y/n)**. Press Enter and it installs the whole system:
+
+| Part | What it adds |
+|---|---|
+| Stem splitting | Splits full songs into stems |
+| PyTorch | The GPU (CUDA) build when an NVIDIA card is found |
+| AI Studio (ACE-Step 1.5) | Fix a section, re-render, add instruments; in its own `ace-step` folder |
+| drum2midi | Full drum-kit MIDI; in its own `drum2midi` folder |
+| Deshimmer | Shimmer, whine and swish repair |
+| SpecTTTra (AIGM Detector), Music Forensics | Two more AI Detector checks |
+| Detector and voice-check models | ArtifactNet, Fakeprint and the voice-check model, downloaded up front |
+
+It downloads about **20 GB** and takes **30–60 minutes**. It needs Git (installed for you on Windows; Mac: `xcode-select --install`). Each part reports **OK** or what went wrong in a summary at the end, and one failed part doesn't stop the others. Some downloaded models are licensed for **non-commercial use only** (ArtifactNet, Fakeprint, drum2midi's drum models); the summary says which.
+
+After that, double-clicking **Hyphenated-Audio** also starts ACE-Step for AI Studio, in a minimised window (Windows) or in the background (Mac / Linux, log in `ace-step.log`), and stops it when you quit. Set `HYPHENATED_NO_ACESTEP=1` to skip that.
+
+Answer **n** for a basic install (cleanup and MIDI, with an optional question about stem splitting). Add any part later, or retry one that failed:
+
+```bash
+.venv/bin/python scripts/install_extras.py                          # everything that's missing
+.venv/bin/python scripts/install_extras.py --only acestep drum2midi  # just these
+```
+
+(Windows: `.venv\Scripts\python.exe scripts\install_extras.py`.) The separate `Start ACE-Step.bat` / `Install drum2midi.bat` launchers still work if you'd rather add those two by hand.
 
 ### AI Studio (optional): ACE-Step 1.5
 
