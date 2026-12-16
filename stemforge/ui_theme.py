@@ -6,7 +6,15 @@ The theme is the same in the browser's light and dark mode.
 
 from __future__ import annotations
 
+import base64
+from pathlib import Path
+
 import gradio as gr
+
+ASSETS = Path(__file__).resolve().parents[1] / "assets"
+FAVICON = ASSETS / "hyphenated-audio.png"
+_logo = ASSETS / "logo-64.png"
+LOGO_URI = ("data:image/png;base64," + base64.b64encode(_logo.read_bytes()).decode()) if _logo.exists() else ""
 
 BLACK = "#04040a"
 PANEL = "#0b0b16"
@@ -154,22 +162,12 @@ footer {{ opacity: .45; }}
 #chips p {{ color: {MUTED}; }}
 .st-ok {{ color: {LIME}; text-shadow: 0 0 10px rgba(57,255,20,0.55); font-weight: 600; }}
 .st-off {{ color: {AMBER}; text-shadow: 0 0 10px rgba(255,176,0,0.45); font-weight: 600; }}
-#title h1::before {{               /* neon equalizer logo */
-  content: ""; display: inline-block; width: .95em; height: .82em; margin-right: .32em; vertical-align: -0.04em;
-  background:
-    linear-gradient({CYAN}, {CYAN}) 0% 100% / 19% 55% no-repeat,
-    linear-gradient({VIOLET}, {VIOLET}) 33% 100% / 19% 100% no-repeat,
-    linear-gradient({MAGENTA}, {MAGENTA}) 66% 100% / 19% 70% no-repeat,
-    linear-gradient({LIME}, {LIME}) 100% 100% / 19% 40% no-repeat;
-  animation: eq 1.6s ease-in-out infinite alternate;
+#title h1::before {{               /* logo */
+  content: ""; display: inline-block; width: .95em; height: .95em; margin-right: .32em; vertical-align: -0.12em;
+  background: url("{LOGO_URI}") center / contain no-repeat;
+  filter: drop-shadow(0 0 10px rgba(255,145,77,0.45));
 }}
-@keyframes eq {{
-  0%   {{ background-size: 19% 55%, 19% 100%, 19% 70%, 19% 40%; }}
-  33%  {{ background-size: 19% 90%, 19% 45%, 19% 100%, 19% 65%; }}
-  66%  {{ background-size: 19% 35%, 19% 80%, 19% 50%, 19% 100%; }}
-  100% {{ background-size: 19% 75%, 19% 60%, 19% 85%, 19% 30%; }}
-}}
-@media (prefers-reduced-motion: reduce) {{ #title h1::before, #dropzone {{ animation: none; }} }}
+@media (prefers-reduced-motion: reduce) {{ #dropzone {{ animation: none; }} }}
 
 /* ---------- drop zone */
 #dropzone {{

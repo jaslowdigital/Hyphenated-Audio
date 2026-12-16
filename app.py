@@ -813,7 +813,7 @@ def main():
     build_ui().queue(default_concurrency_limit=1).launch(
         server_name=args.host, server_port=args.port, inbrowser=not args.no_browser, auth=auth,
         allowed_paths=[str(OUT_ROOT)], theme=ui_theme.theme(), css=CSS,
-        max_file_size="2gb",
+        max_file_size="2gb", favicon_path=str(ui_theme.FAVICON),
     )
 
 
