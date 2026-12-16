@@ -47,6 +47,8 @@ class CleanSettings:
     side_hf: float = 0.0           # 0..1: tame high-frequency fizz that sits wide in the stereo field
     intrect: list[str] = field(default_factory=list)   # Intrect plug-ins to run first, if installed
     vst_paths: list[str] = field(default_factory=list)
+    restore: list[str] = field(default_factory=list)   # AI restoration engines (stemforge/restore), if installed
+    restore_mix: float = 0.7
 
 
 def default_settings(stem_type: str, strength: float = 0.5, separated: bool = False) -> CleanSettings:
@@ -307,6 +309,9 @@ def clean(audio: np.ndarray, sr: int, stem_type: str, settings: CleanSettings, l
     if settings.deshimmer in ("auto", "factory"):
         from .deshimmer_engine import run as deshimmer
         x = deshimmer(x, sr, settings.deshimmer, log, info)
+    if settings.restore:                       # AI restoration: noise, reverb, codec damage, lost highs
+        from .restore import run_chain
+        x = run_chain(x, sr, settings.restore, stem_type, settings.restore_mix, log, info)
     if settings.gate:
         x = gap_gate(x, sr, s)
     if settings.hiss:

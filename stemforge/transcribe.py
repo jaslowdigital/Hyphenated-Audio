@@ -117,7 +117,7 @@ def _basic_pitch(wav_path: Path, stem_type: str, log) -> pretty_midi.Instrument 
     cfg = STEM_MIDI.get(stem_type, STEM_MIDI["other"])
     try:
         _, midi, _ = predict(
-            str(wav_path), ICASSP_2022_MODEL_PATH,
+            str(wav_path), _basic_pitch_model(ICASSP_2022_MODEL_PATH, log),
             onset_threshold=cfg["onset"], frame_threshold=cfg["frame"],
             minimum_note_length=cfg["min_ms"],
             minimum_frequency=cfg["min_hz"], maximum_frequency=cfg["max_hz"],
@@ -134,6 +134,30 @@ def _basic_pitch(wav_path: Path, stem_type: str, log) -> pretty_midi.Instrument 
         inst.notes = _monophonic(inst.notes)
     inst.notes.sort(key=lambda n: n.start)
     return inst
+
+
+_bp_model = None
+
+
+def _basic_pitch_model(path, log):
+    """Load Basic Pitch once and reuse it for every stem (it was reloaded per stem). With ONNX and an NVIDIA GPU
+    runtime (onnxruntime-gpu, which audio-separator's GPU install brings), run it on the GPU; Basic Pitch itself
+    always picks the CPU."""
+    global _bp_model
+    if _bp_model is not None:
+        return _bp_model
+    try:
+        from basic_pitch.inference import Model
+        m = Model(path)
+        if getattr(m, "model_type", None) == Model.MODEL_TYPES.ONNX:
+            import onnxruntime as ort
+            if "CUDAExecutionProvider" in ort.get_available_providers():
+                m.model = ort.InferenceSession(str(path), providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+                log("Basic Pitch: running on the GPU")
+        _bp_model = m
+    except Exception:                       # older Basic Pitch without Model: let predict() load it per call
+        return path
+    return _bp_model
 
 
 def _monophonic(notes: list[pretty_midi.Note]) -> list[pretty_midi.Note]:

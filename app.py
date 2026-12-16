@@ -25,7 +25,7 @@ torch_guard.preload()       # before any worker thread or package can half-impor
 from stemforge import __version__
 from stemforge.acestep import (REPLACES_STEM, TASK_HELP, TASKS, TRACK_NAMES, AceStepClient, AceStepError,
                                AceStepRequest, status_text)
-from stemforge import deshimmer_engine, drum2midi_engine, intrect, recipes, voicecheck
+from stemforge import deshimmer_engine, drum2midi_engine, intrect, recipes, restore, voicecheck
 from stemforge.helptext import full_guide, section_md
 from stemforge import ui_theme
 from stemforge.ingest import STEM_TYPES, collect_inputs
@@ -71,6 +71,7 @@ def status_chips() -> str:
         "Drum MIDI: **drum2midi**" if drum2midi_engine.available() else "Drum MIDI: built-in",
         *([intrect.status()] if intrect.status() else []),
         *([deshimmer_engine.status()] if deshimmer_engine.status() else []),
+        *([restore.status()] if restore.status() else []),
         *([voicecheck.status()] if voicecheck.status() else []),
         *([torch_guard.status()] if torch_guard.status() else []),
         status_text(),
@@ -123,6 +124,8 @@ def preview_files(files, folder=None):
     return gr.update(value=rows, visible=True), msg
 
 
+RESTORE_KEYS = {e.label: e.key for e in restore.ENGINES.values()}
+SPLIT_QUALITY = ["Standard (4 stems, faster)", "Best (6 stems, BS-RoFormer)"]
 DESHIMMER_LABELS = {"off": "Off", "auto": "Auto (analyse each track)", "factory": "Factory settings"}
 DRUM_ENGINES = {"Auto (drum2midi if installed)": "auto", "Built-in (fast)": "builtin", "drum2midi": "drum2midi"}
 
@@ -138,7 +141,8 @@ def recipe_changed(label):
 
 def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
             resonance, hiss, vst_text, drums, vocal_midi, knocks, recipe, bleed, bleed_strength, air, side_hf,
-            de_leak, de_artifact, voice_check, declick, deshimmer, progress=gr.Progress()):
+            de_leak, de_artifact, voice_check, declick, deshimmer, split_quality="Standard", restore_tools=None,
+            restore_mix=70, do_master=False, progress=gr.Progress()):
     # leave every other output alone until there's a result: changing the track list here would queue a
     # "track changed" event that runs after the job and clears the players again
     blank = tuple(gr.update() for _ in range(10))
@@ -160,6 +164,9 @@ def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, d
         recipe=recipe, bleed=bleed, bleed_strength=bleed_strength / 100, air=air / 100, side_hf=side_hf / 100,
         de_leak=de_leak, de_artifact=de_artifact, voice_check=voice_check, declick=declick,
         deshimmer={v: k for k, v in DESHIMMER_LABELS.items()}.get(deshimmer, "off"),
+        split_quality="best" if str(split_quality).lower().startswith("best") else "standard",
+        restore=[RESTORE_KEYS[t] for t in (restore_tools or []) if t in RESTORE_KEYS], restore_mix=restore_mix / 100,
+        master=bool(do_master),
         vst_paths=[l.strip() for l in (vst_text or "").splitlines() if l.strip()],
         stem_overrides=overrides,
     )
@@ -472,6 +479,12 @@ def build_ui() -> gr.Blocks:
                                                    info="Runs the cleanup chain. Off = convert only.")
                             do_midi = gr.Checkbox(True, label="Make MIDI",
                                                   info="A MIDI file per track, at the song's tempo.")
+                        do_master = gr.Checkbox(False, label="Mix & master the cleaned stems",
+                                                info="Mixes each song's fixed stems back into one track and masters "
+                                                     "it with FFmpeg: gentle compression, -14 LUFS, -1 dB peak.")
+                        split_quality = gr.Radio(SPLIT_QUALITY, value=SPLIT_QUALITY[0], label="Split quality",
+                                                 info="Best: guitar and piano get their own stems and there's less "
+                                                      "bleed. Slower; an NVIDIA card helps a lot.")
                         out_fmt = gr.Radio(["FLAC", "WAV"], value="FLAC", label="Download format",
                                            info="Both are lossless 24-bit. FLAC files are about half the size.")
                         info("basics")
@@ -498,6 +511,16 @@ def build_ui() -> gr.Blocks:
                                                      interactive=deshimmer_engine.available(),
                                                      info="Optional add-on for shimmer, whines and swish. Auto = "
                                                           "settings from its own analysis of each track.")
+                            _have = restore.installed()
+                            with gr.Row():
+                                restore_tools = gr.CheckboxGroup(
+                                    [e.label for e in restore.ENGINES.values() if e.key in _have],
+                                    label="AI restoration tools" + ("" if _have else " (none installed)"),
+                                    info="Free open-source tools, run in this order: noise, reverb, codec repair, "
+                                         "rebuilt highs. Vocal-only tools skip other stems. Add more with "
+                                         "scripts/install_extras.py (see Help).")
+                                restore_mix = gr.Slider(0, 100, value=70, step=5, label="Restoration mix",
+                                                        info="How much of the restored sound replaces the original.")
                             with gr.Row():
                                 bleed = gr.Checkbox(True, label="Remove bleed between stems",
                                                     info="Uses the song's other stems to find what leaked in.")
@@ -702,7 +725,8 @@ def build_ui() -> gr.Blocks:
         go.click(process,
                  [files, folder, table, strength, split, do_clean, do_midi, out_fmt, deess, gate, rvq, rvq_rate, residue,
                   resonance, hiss, vst, drums, vocal_midi, knocks, recipe, bleed, bleed_strength, air, side_hf,
-                  de_leak, de_artifact, voice_check, declick, deshimmer],
+                  de_leak, de_artifact, voice_check, declick, deshimmer, split_quality, restore_tools, restore_mix,
+                  do_master],
                  [status, dl_stems, dl_all, pick, a_orig, a_clean, a_removed, midi_out, report, job_state, s_stem])
         pick.change(pick_stem, [pick, job_state], [a_orig, a_clean, a_removed, midi_out])
         to_studio.click(lambda name: (gr.Tabs(selected="studio"), gr.update(value=name)), pick, [tabs, s_stem])

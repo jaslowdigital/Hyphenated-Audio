@@ -60,6 +60,18 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 ./start.sh
 ```
 
+### AI restoration tools
+Free, open-source restorers you can add: noisereduce, DeepFilterNet, Apollo, VoiceFixer, Resemble Enhance,
+AudioSR, plus UVR's RoFormer denoise / de-reverb / de-echo models. The full install includes them; to add them to
+an existing install:
+```bash
+.venv/bin/python scripts/install_extras.py --only restore deepfilternet apollo voicefixer resemble audiosr
+```
+(Windows: `.venv\Scripts\python.exe scripts\install_extras.py ...`). Each heavy tool lives in its own
+environment under `engines/`. Then pick them under *Advanced cleanup → AI restoration tools*. The Help tab says
+what each one is for. *Split quality → Best* uses the 6-stem BS-RoFormer model, and *Mix & master* gives you a
+mastered mixdown of the fixed stems.
+
 ### Desktop icon
 The first start puts a **Hyphenated-Audio** icon on your desktop. Double-click it to start the program; if it's
 already running, the icon just opens it in your browser again (no second copy). Deleted it? Recreate it with
