@@ -13,11 +13,12 @@ import argparse
 import shutil
 from pathlib import Path
 
-from stemforge import recipes
+from stemforge import recipes, torch_guard
 from stemforge.pipeline import JobOptions, run_job
 
 
 def main():
+    torch_guard.preload()
     ap = argparse.ArgumentParser(description="Clean up stems and convert them to MIDI")
     ap.add_argument("inputs", nargs="*", help="audio files and/or ZIP folders")
     ap.add_argument("--recipe", choices=sorted(recipes.KEYS), default="default",

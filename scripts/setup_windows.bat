@@ -60,6 +60,7 @@ echo  Add the rest any time with:  .venv\Scripts\python.exe scripts\install_extr
 
 :done
 echo.
-echo  Setup finished. Double-click "Hyphenated-Audio.bat" to start. It starts AI Studio's ACE-Step too,
+.venv\Scripts\python.exe scripts\create_shortcut.py && type nul > .shortcut-made
+echo  Setup finished. Double-click the Hyphenated-Audio icon on your desktop (or "Hyphenated-Audio.bat") to start. It starts AI Studio's ACE-Step too,
 echo  when it's installed.
 pause

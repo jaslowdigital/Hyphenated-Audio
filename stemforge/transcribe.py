@@ -107,8 +107,12 @@ def transcribe(wav_path: Path, audio: np.ndarray, sr: int, stem_type: str, tempo
 
 
 def _basic_pitch(wav_path: Path, stem_type: str, log) -> pretty_midi.Instrument | None:
-    from basic_pitch import ICASSP_2022_MODEL_PATH
-    from basic_pitch.inference import predict
+    try:
+        from basic_pitch import ICASSP_2022_MODEL_PATH
+        from basic_pitch.inference import predict
+    except Exception as e:                      # a broken optional backend (TensorFlow, PyTorch…) it probes
+        log(f"MIDI skipped for {wav_path.name}: Basic Pitch couldn't load ({e}). The audio is still fixed.")
+        return None
 
     cfg = STEM_MIDI.get(stem_type, STEM_MIDI["other"])
     try:

@@ -18,6 +18,10 @@ os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")  # keep everything lo
 
 import gradio as gr
 
+from stemforge import torch_guard
+
+torch_guard.preload()       # before any worker thread or package can half-import a broken PyTorch
+
 from stemforge import __version__
 from stemforge.acestep import (REPLACES_STEM, TASK_HELP, TASKS, TRACK_NAMES, AceStepClient, AceStepError,
                                AceStepRequest, status_text)
@@ -68,6 +72,7 @@ def status_chips() -> str:
         *([intrect.status()] if intrect.status() else []),
         *([deshimmer_engine.status()] if deshimmer_engine.status() else []),
         *([voicecheck.status()] if voicecheck.status() else []),
+        *([torch_guard.status()] if torch_guard.status() else []),
         status_text(),
     ]))
 
