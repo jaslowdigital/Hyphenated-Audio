@@ -51,6 +51,10 @@ class JobOptions:
     de_leak: bool = True                # run Intrect de-leak if it's installed (and licensed)
     de_artifact: bool = True            # run Intrect de-artifact if it's installed (and licensed)
     stem_overrides: dict[str, str] = field(default_factory=dict)   # file name -> stem type
+    split_quality: str = "standard"     # standard (Demucs, 4 stems) / best (BS-RoFormer SW, 6 stems)
+    restore: list[str] = field(default_factory=list)   # AI restoration engines (stemforge/restore), if installed
+    restore_mix: float = 0.7            # 0..1: how much of the restored audio replaces the original
+    master: bool = False                # mix each song's cleaned stems back together and master it (FFmpeg)
 
 
 @dataclass
@@ -119,7 +123,7 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
     for f in inputs:
         if f.stem_type == "full mix" and opts.split_mixes:
             progress(0.05, f"Splitting {f.name} into stems")
-            parts = separate(f.path, work / "split" / f.name, log)
+            parts = separate(f.path, work / "split" / f.name, log, quality=opts.split_quality)
             if parts:
                 for stem_type, p in parts.items():
                     stems.append((InputFile(path=p, name=f"{f.name}_{stem_type}", stem_type=stem_type), True))
@@ -167,6 +171,7 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
                        + [(f"Suno clicks ({info.get('clicks', 0)})", "clicks" in info)]
                        + [(n, True) for n in info.get("intrect", [])]
                        + [(f"Deshimmer {info.get('deshimmer', '')}", "deshimmer" in info)]
+                       + [(n, True) for n in info.get("restore", [])]
                        + [(rvq_label, s.rvq), ("bleed gate", s.gate), ("hiss", s.hiss), ("shimmer", s.residue),
                           ("de-ess", s.deess), ("resonance", s.resonance),
                           ("wide fizz", s.side_hf > 0), ("plugins", bool(s.vst_paths)), ("air", s.air > 0)] if on]
@@ -202,6 +207,14 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
     if len(midi_parts) > 1:
         write_midi(midi_parts, tempo, job_dir / "midi" / "_all_stems.mid")
 
+    if opts.master and opts.clean_audio:
+        from .master import master, songs
+        progress(0.94, "Mixing and mastering")
+        for song, files in songs(results, song_of).items():
+            if master(files, job_dir / "mastered" / f"{song}_master{ext}", log):
+                log(f"Mastered {song}: {len(files)} track{'s' if len(files) != 1 else ''} mixed, "
+                    f"{-14} LUFS, -1 dB true peak")
+
     (job_dir / "source_info.json").write_text(json.dumps(source_info, indent=2, default=str))
     shutil.rmtree(work, ignore_errors=True)
     progress(0.97, "Packing the ZIPs")
@@ -233,6 +246,8 @@ def finish_job(job: JobResult) -> JobResult:
         for r in job.stems:
             if r.final and r.final.exists():
                 zf.write(r.final, f"{r.name}{r.final.suffix}")
+        for m in sorted((job.job_dir / "mastered").glob("*")):
+            zf.write(m, f"MASTER/{m.name}")
         midi_all = job.job_dir / "midi" / "_all_stems.mid"
         if midi_all.exists():
             zf.write(midi_all, "MIDI/_all_stems.mid")
@@ -286,6 +301,7 @@ def _settings_for(stem_type: str, separated: bool, opts: JobOptions) -> CleanSet
     s.air, s.side_hf = opts.air, opts.side_hf
     s.intrect = [n for n, on in (("de-leak", opts.de_leak), ("de-artifact", opts.de_artifact)) if on]
     s.vst_paths = list(opts.vst_paths)
+    s.restore, s.restore_mix = list(opts.restore), opts.restore_mix
     return s
 
 

@@ -13,11 +13,12 @@ import argparse
 import shutil
 from pathlib import Path
 
-from stemforge import recipes
+from stemforge import recipes, restore, torch_guard
 from stemforge.pipeline import JobOptions, run_job
 
 
 def main():
+    torch_guard.preload()
     ap = argparse.ArgumentParser(description="Clean up stems and convert them to MIDI")
     ap.add_argument("inputs", nargs="*", help="audio files and/or ZIP folders")
     ap.add_argument("--recipe", choices=sorted(recipes.KEYS), default="default",
@@ -46,6 +47,14 @@ def main():
                    help="don't run Intrect de-artifact even if it's installed")
     c.add_argument("--no-voice-check", action="store_true",
                    help="don't score vocal stems with the synthetic-voice detector")
+    rs = ap.add_argument_group("AI restoration (optional tools, see scripts/install_extras.py)")
+    rs.add_argument("--restore", default="",
+                    help="comma-separated restoration tools, run in chain order: " + ",".join(restore.ENGINES))
+    rs.add_argument("--restore-mix", type=int, default=70, help="0-100: how much restored audio replaces the original")
+    rs.add_argument("--master", action="store_true",
+                    help="mix each song's cleaned stems back together and master it with FFmpeg (-14 LUFS)")
+    rs.add_argument("--split-quality", choices=["standard", "best"], default="standard",
+                    help="best = 6-stem BS-RoFormer split (slower, cleaner)")
     d = ap.add_argument_group("AI music detector")
     d.add_argument("--detect", action="store_true",
                    help="don't clean anything: check each file for AI generation and print a breakdown per detector")
@@ -100,7 +109,12 @@ def main():
                       bleed_strength=pct(a.bleed_strength, r["bleed_strength"]), air=pct(a.air, r["air"]),
                       side_hf=pct(a.wide_fizz, r["side_hf"]), de_leak=not a.no_de_leak,
                       de_artifact=not a.no_de_artifact, recipe=recipe.label, voice_check=not a.no_voice_check,
-                      drum_engine=a.drums, midi_vocals=not a.no_vocal_midi, guitar_knocks=not a.no_knocks)
+                      drum_engine=a.drums, midi_vocals=not a.no_vocal_midi, guitar_knocks=not a.no_knocks,
+                      split_quality=a.split_quality, restore_mix=a.restore_mix / 100, master=a.master,
+                      restore=[k.strip() for k in a.restore.split(",") if k.strip()])
+    unknown = [k for k in opts.restore if k not in restore.ENGINES]
+    if unknown:
+        ap.error(f"unknown --restore tool(s): {', '.join(unknown)}. Choose from: {', '.join(restore.ENGINES)}")
     if a.recipe != "default":
         print(f"Recipe: {recipe.label}. {recipe.advice}\n")
     res = run_job(a.inputs, Path(a.out), opts, log=print,

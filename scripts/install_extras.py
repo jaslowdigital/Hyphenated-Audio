@@ -8,6 +8,13 @@
   drum2midi      full drum-kit MIDI, in its own folder and environment
   acestep        ACE-Step 1.5 for AI Studio, in its own folder and environment
   models         the AI Detector's model files (ArtifactNet, Fakeprint) and the voice-check model
+  restore        noisereduce (fast noise removal) in Hyphenated-Audio's own environment
+  deepfilternet  DeepFilterNet vocal denoise, in ./engines/deepfilternet
+  apollo         Apollo codec-damage repair for music, in ./engines/apollo
+  voicefixer     VoiceFixer vocal restoration, in ./engines/voicefixer
+  resemble       Resemble Enhance vocal enhancement, in ./engines/resemble
+  audiosr        AudioSR high-frequency rebuild (large, slow), in ./engines/audiosr
+  (The RoFormer denoise / de-reverb / de-echo tools come with the separation step.)
 
 Run it with Hyphenated-Audio's own Python (the setup scripts do this for you):
 
@@ -42,12 +49,15 @@ REPOS = {
     "deshimmer": "git+https://github.com/TheApeMachine/deshimmer",
     "drum2midi": "https://github.com/miraer/drum2midi.git",
     "acestep": "https://github.com/ACE-Music/ACE-Step-1.5.git",
+    "apollo": "https://github.com/JusperLee/Apollo.git",
 }
 NON_COMMERCIAL = {
     "models": "ArtifactNet (CC BY-NC 4.0) and Fakeprint (CC BY-NC 4.0) detector models",
     "drum2midi": "drum2midi's ADTOF drum models (CC BY-NC-SA 4.0)",
 }
-STEPS = ["torch", "separation", "spectttra", "forensics", "deshimmer", "models", "drum2midi", "acestep"]
+RESTORE_STEPS = ["restore", "deepfilternet", "apollo", "voicefixer", "resemble", "audiosr"]
+STEPS = ["torch", "separation", "spectttra", "forensics", "deshimmer", "models", "drum2midi", "acestep",
+         *RESTORE_STEPS]
 
 
 def say(msg: str) -> None:
@@ -178,6 +188,112 @@ def step_acestep(args) -> str:
     return note
 
 
+# ---------------------------------------------------------------- AI restoration tools
+
+ENGINES = ROOT / "engines"
+RUNNER_BASICS = ["numpy", "scipy", "soundfile"]
+
+
+def _uv() -> str:
+    uv = shutil.which("uv") or _venv_tool("uv")
+    if not uv:
+        pip("uv")
+        uv = _venv_tool("uv")
+    if not uv:
+        raise RuntimeError("couldn't install uv, which sets up the restoration tools' environments")
+    return uv
+
+
+def _engine_env(key: str, python: str, packages: list[str], args, torch_pkgs: list[str] | None = None,
+                cuda_index: str = "", no_deps: list[str] | None = None) -> Path:
+    """./engines/<key>/.venv with its own Python (uv downloads it if needed), torch first (CUDA build when an NVIDIA
+    card is found), then the tool. Re-running reuses what's there."""
+    uv = _uv()
+    d = ENGINES / key
+    d.mkdir(parents=True, exist_ok=True)
+    venv = d / ".venv"
+    vpy = venv / ("Scripts/python.exe" if WIN else "bin/python")
+    if not vpy.is_file():
+        run([uv, "venv", "--python", python, str(venv)])
+    inst = [uv, "pip", "install", "--python", str(vpy)]
+    if torch_pkgs:
+        gpu = cuda_index and nvidia() and platform.system() != "Darwin" and not args.cpu
+        run([*inst, *torch_pkgs, *(["--index-url", f"https://download.pytorch.org/whl/{cuda_index}"] if gpu else [])])
+    if no_deps:
+        run([*inst, "--no-deps", *no_deps])
+    run([*inst, *RUNNER_BASICS, *packages])
+    return vpy
+
+
+def _check(vpy: Path, module: str) -> None:
+    run([vpy, "-c", f"import {module}"])
+
+
+def step_restore(args) -> str:
+    if has("noisereduce"):
+        return "already installed"
+    pip("noisereduce")
+    return "noisereduce installed (RoFormer denoise / de-reverb / de-echo come with 'separation')"
+
+
+def step_deepfilternet(args) -> str:
+    # DeepFilterNet 0.5.6 reads torchaudio.backend, which went away in torchaudio 2.1
+    vpy = _engine_env("deepfilternet", "3.10", ["deepfilternet==0.5.6", "numpy<2"], args,
+                      ["torch==2.0.1", "torchaudio==2.0.2"], "cu118")
+    _check(vpy, "df.enhance")
+    return "installed in ./engines/deepfilternet (its model downloads from GitHub on first use)"
+
+
+def step_apollo(args) -> str:
+    need_git()
+    repo = ENGINES / "apollo" / "repo"
+    if not (repo / "inference.py").is_file():
+        repo.parent.mkdir(parents=True, exist_ok=True)
+        run(["git", "clone", "--depth", "1", REPOS["apollo"], str(repo)])
+    vpy = _engine_env("apollo", "3.11", ["numpy<2", "huggingface-hub", "omegaconf"], args,
+                      ["torch", "torchaudio"], "cu128")
+    _check(vpy, "huggingface_hub, torch")
+    return "installed in ./engines/apollo (CC BY-SA 4.0; its model downloads from Hugging Face on first use)"
+
+
+def step_voicefixer(args) -> str:
+    # voicefixer pulls in Streamlit for its demo page; skip it and add what it imports, with librosa 0.9 / numpy
+    # 1.23, which its code was written for
+    vpy = _engine_env("voicefixer", "3.10",
+                      ["librosa==0.9.2", "numpy==1.23.5", "torchlibrosa", "matplotlib", "progressbar", "pyyaml"],
+                      args, ["torch==2.0.1", "torchaudio==2.0.2"], "cu118", no_deps=["voicefixer==0.1.3"])
+    _check(vpy, "voicefixer")
+    return "installed in ./engines/voicefixer (its models download from Zenodo on first use)"
+
+
+def step_resemble(args) -> str:
+    # Resemble Enhance pins DeepSpeed (training only, won't build on Windows) and Gradio (demo): skip both;
+    # the runner supplies a DeepSpeed stand-in that inference never calls
+    need_git()
+    vpy = _engine_env("resemble", "3.10",
+                      ["librosa==0.10.1", "numpy==1.26.2", "scipy==1.11.4", "omegaconf==2.3.0", "resampy==0.4.2",
+                       "rich", "tqdm", "tabulate", "pandas", "matplotlib", "celluloid==0.2.0", "ptflops"],
+                      args, ["torch==2.1.1", "torchaudio==2.1.1"], "cu121", no_deps=["resemble-enhance==0.0.1"])
+    try:
+        run(["git", "lfs", "install"])
+    except Exception:
+        return ("installed in ./engines/resemble, but Git LFS is missing: its model can't download until it's "
+                "installed (Git for Windows includes it; Mac: brew install git-lfs)")
+    return "installed in ./engines/resemble (its model downloads from Hugging Face on first use, via Git LFS)"
+
+
+def step_audiosr(args) -> str:
+    # AudioSR pins numpy<=1.23.5, librosa 0.9.2 and transformers 4.30.2, and lists Gradio for its demo
+    vpy = _engine_env("audiosr", "3.10",
+                      ["numpy==1.23.5", "librosa==0.9.2", "transformers==4.30.2", "huggingface-hub<0.26",
+                       "einops", "chardet", "pandas", "unidecode", "phonemizer", "torchlibrosa>=0.0.9",
+                       "progressbar", "ftfy", "timm", "pyyaml", "tqdm", "matplotlib"],
+                      args, ["torch==2.0.1", "torchaudio==2.0.2", "torchvision==0.15.2"], "cu118",
+                      no_deps=["audiosr==0.0.7"])
+    _check(vpy, "audiosr")
+    return "installed in ./engines/audiosr (about 6 GB of models download on first use; a GPU is strongly advised)"
+
+
 def _venv_tool(name: str) -> str | None:
     p = Path(PY).parent / (name + (".exe" if WIN else ""))
     return str(p) if p.is_file() else None
@@ -226,7 +342,7 @@ def main() -> int:
 
     print("\n" + "=" * 72 + "\nSummary\n" + "=" * 72)
     for s, status, msg in results:
-        print(f"  {status:6s}  {s:11s} {msg}")
+        print(f"  {status:6s}  {s:13s} {msg}")
     nc = [NON_COMMERCIAL[s] for s, status, _ in results if status == "OK" and s in NON_COMMERCIAL]
     if nc:
         print("\nLicensed for NON-COMMERCIAL use only: " + "; ".join(nc) + ".")

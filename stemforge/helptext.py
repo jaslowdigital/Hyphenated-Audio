@@ -260,7 +260,8 @@ _add("setup", "Optional add-ons", """
 **The full install** (the default answer during setup) puts in everything below in one go. To add or retry a
 part later: `.venv/bin/python scripts/install_extras.py --only <part>` (Windows:
 `.venv\\Scripts\\python.exe scripts\\install_extras.py`), where part is torch, separation, spectttra, forensics,
-deshimmer, models, drum2midi or acestep. Once ACE-Step is installed, starting Hyphenated-Audio starts it too.
+deshimmer, models, drum2midi, acestep, restore, deepfilternet, apollo, voicefixer, resemble or audiosr. Once
+ACE-Step is installed, starting Hyphenated-Audio starts it too.
 
 | Add-on | What it adds | How to get it |
 |---|---|---|
@@ -271,6 +272,31 @@ deshimmer, models, drum2midi or acestep. Once ACE-Step is installed, starting Hy
 | **SpecTTTra**, **Music Forensics** | Two more AI Detector checks | Full install, or `--only spectttra forensics` |
 | **Intrect de-leak / de-artifact** | Paid bleed and artifact removers | Install them from Intrect; found automatically |
 | **Deshimmer** | Shimmer, whine and swish repair with its own auto-analysis | Full install, or `--only deshimmer` |
+
+**AI restoration tools** (all free and open source; pick them under *Advanced cleanup → AI restoration tools*).
+The heavy ones get their own environment in `engines/` so they can't break anything else; their models download
+the first time they run.
+
+| Tool | Best for | Speed | How to get it |
+|---|---|---|---|
+| **Noise reduce** (noisereduce) | Steady hiss; learns the noise from the stem's quiet gaps | fast | `--only restore` |
+| **RoFormer denoise / de-reverb / de-echo** (UVR models) | Noise, washy reverb, echo tails on any stem | medium | comes with `separation` |
+| **DeepFilterNet** | Noise on vocals (capped at 18 dB so sung notes survive) | fast | `--only deepfilternet` |
+| **Apollo** | Lossy-codec damage on music: the closest match to AI codec fizz (CC BY-SA 4.0) | slow | `--only apollo` |
+| **VoiceFixer** | Badly degraded vocals | medium | `--only voicefixer` |
+| **Resemble Enhance** | Vocal denoise and clarity | slow | `--only resemble` (needs Git LFS) |
+| **AudioSR** | Rebuilds the highs a generator cut off; only the band above the cut-off is added | very slow, GPU advised | `--only audiosr` |
+
+**Split quality → Best** uses the 6-stem BS-RoFormer model (vocals, drums, bass, guitar, piano, other): the same
+model family as Ultimate Vocal Remover's best presets. **Mix & master** sums each song's fixed stems and masters
+them with FFmpeg (rumble cut, 2:1 glue compression, -14 LUFS, -1 dB true peak). On an NVIDIA card, splitting and
+the RoFormer tools run in half precision and MIDI runs on the GPU.
+
+**Companion apps** (separate programs; open the downloaded stems in them):
+[Ultimate Vocal Remover 5](https://github.com/Anjok07/ultimatevocalremovergui/releases) for trying many separation
+models by hand, and [Audacity](https://www.audacityteam.org/) with Intel's
+[OpenVINO AI plugins](https://github.com/intel/openvino-plugins-ai-audacity) for hands-on noise suppression,
+super-resolution and EQ (cut harsh 2-5 kHz resonances in AI vocals).
 """)
 
 _add("faq", "Common questions", """

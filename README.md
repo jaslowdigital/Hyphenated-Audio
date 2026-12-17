@@ -60,6 +60,23 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 ./start.sh
 ```
 
+### AI restoration tools
+Free, open-source restorers you can add: noisereduce, DeepFilterNet, Apollo, VoiceFixer, Resemble Enhance,
+AudioSR, plus UVR's RoFormer denoise / de-reverb / de-echo models. The full install includes them; to add them to
+an existing install:
+```bash
+.venv/bin/python scripts/install_extras.py --only restore deepfilternet apollo voicefixer resemble audiosr
+```
+(Windows: `.venv\Scripts\python.exe scripts\install_extras.py ...`). Each heavy tool lives in its own
+environment under `engines/`. Then pick them under *Advanced cleanup → AI restoration tools*. The Help tab says
+what each one is for. *Split quality → Best* uses the 6-stem BS-RoFormer model, and *Mix & master* gives you a
+mastered mixdown of the fixed stems.
+
+### Desktop icon
+The first start puts a **Hyphenated-Audio** icon on your desktop. Double-click it to start the program; if it's
+already running, the icon just opens it in your browser again (no second copy). Deleted it? Recreate it with
+`.venv\Scripts\python.exe scripts\create_shortcut.py` (Mac / Linux: `.venv/bin/python scripts/create_shortcut.py`).
+
 ### Full install (the default)
 
 Setup asks one question: **Install everything? (Y/n)**. Press Enter and it installs the whole system:
@@ -286,6 +303,7 @@ tests/                  synthetic-audio tests, plus a fake ACE-Step server (pyth
 | ffmpeg not found | Windows: `winget install Gyan.FFmpeg` · Mac: `brew install ffmpeg` |
 | A VST plugin won't load | Use the full path to the `.vst3` file. The plugin must match your computer (64-bit, Apple Silicon or Intel), and some plugins need to be activated in a DAW first |
 | Very slow | Splitting full songs is the slow step. Upload stems, or use an NVIDIA GPU |
+| "partially initialized module 'torch'…" or "PyTorch: not loading" | Your PyTorch install is broken. Jobs still finish (MIDI uses ONNX, the voice check is skipped). Fix it with `.venv\Scripts\python.exe scripts\install_extras.py --only torch` (Mac / Linux: `.venv/bin/python …`) |
 | Port 7860 busy | `python app.py --port 7870` |
 | Drum MIDI only has kick, snare and hi-hat | That's the built-in detector. Install drum2midi for the full kit |
 | drum2midi failed | Hyphenated-Audio falls back to the built-in detector and logs drum2midi's last lines. Check its setup with `drum2midi/.venv/bin/python drum2midi/setup_env.py --check` (Windows: `drum2midi\.venv\Scripts\python.exe`) |

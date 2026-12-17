@@ -51,5 +51,6 @@ else
 fi
 chmod +x Hyphenated-Audio.command start.sh start_acestep.sh install_drum2midi.sh scripts/run_acestep.sh 2>/dev/null || true
 echo
-echo " Setup finished. Start with:  ./start.sh   (Mac: or double-click Hyphenated-Audio.command)"
+{ .venv/bin/python scripts/create_shortcut.py && touch .shortcut-made; } || true
+echo " Setup finished. Double-click the Hyphenated-Audio icon on your desktop, or run:  ./start.sh"
 echo " It starts AI Studio's ACE-Step too, when it's installed."

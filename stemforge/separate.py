@@ -7,8 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-# audio-separator model -> 4 stems (vocals, drums, bass, other)
+# audio-separator models. "standard": Demucs v4 fine-tuned, 4 stems (vocals, drums, bass, other).
+# "best": BS-RoFormer SW by jarredou (from ZFTurbo's Music-Source-Separation-Training family), 6 stems
+# (vocals, drums, bass, guitar, piano, other), cleaner edges and less bleed; heavier, so a GPU helps.
 DEFAULT_MODEL = "htdemucs_ft.yaml"
+SPLIT_MODELS = {"standard": DEFAULT_MODEL, "best": "BS-Roformer-SW.ckpt"}
 
 
 def available_backend() -> str | None:
@@ -19,7 +22,7 @@ def available_backend() -> str | None:
     return None
 
 
-def separate(mix_path: Path, out_dir: Path, log=print) -> dict[str, Path]:
+def separate(mix_path: Path, out_dir: Path, log=print, quality: str = "standard") -> dict[str, Path]:
     """Return {stem_type: wav_path}. Empty dict if no separator is installed."""
     out_dir.mkdir(parents=True, exist_ok=True)
     backend = available_backend()
@@ -28,15 +31,26 @@ def separate(mix_path: Path, out_dir: Path, log=print) -> dict[str, Path]:
         return {}
     log(f"Splitting {mix_path.name} with {backend}. This is the slow step, especially without a GPU.")
     if backend == "audio-separator":
-        return _audio_separator(mix_path, out_dir)
+        model = SPLIT_MODELS.get(quality, DEFAULT_MODEL)
+        if model != DEFAULT_MODEL:
+            try:
+                parts = _audio_separator(mix_path, out_dir, model)
+                if parts:
+                    return parts
+                log(f"{model} gave no usable stems; using the standard model.")
+            except Exception as e:
+                log(f"Best-quality split failed ({e}); using the standard model.")
+        return _audio_separator(mix_path, out_dir, DEFAULT_MODEL)
     return _demucs(mix_path, out_dir)
 
 
-def _audio_separator(mix_path: Path, out_dir: Path) -> dict[str, Path]:
+def _audio_separator(mix_path: Path, out_dir: Path, model: str = DEFAULT_MODEL) -> dict[str, Path]:
     from audio_separator.separator import Separator
 
-    sep = Separator(output_dir=str(out_dir), output_format="WAV")
-    sep.load_model(model_filename=DEFAULT_MODEL)
+    from .restore import cuda
+    # half precision on an NVIDIA card: about twice as fast, same result for listening
+    sep = Separator(output_dir=str(out_dir), output_format="WAV", use_autocast=cuda())
+    sep.load_model(model_filename=model)
     files = sep.separate(str(mix_path))
     return _label(out_dir / Path(f).name if not Path(f).is_absolute() else Path(f) for f in files)
 
