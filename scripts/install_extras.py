@@ -237,9 +237,18 @@ def step_splitmodel(args) -> str:
         raise RuntimeError("stem splitting isn't installed")
     d = Path(os.environ.get("HYPHENATED_SEPARATION", ROOT / "models" / "separation"))
     d.mkdir(parents=True, exist_ok=True)
-    run([PY, "-c", "import sys; from audio_separator.separator import Separator as S; "
-         "S(model_file_dir=sys.argv[1]).load_model(model_filename=sys.argv[2])", d, "htdemucs_ft.yaml"])
-    return "stem-splitting model downloaded"
+    from stemforge.musicstudio.stems import KARAOKE
+    from stemforge.separate import SPLIT_MODELS
+    failed = []
+    for model in [SPLIT_MODELS["standard"], SPLIT_MODELS["best"], KARAOKE]:            # the ones that are there are kept
+        try:
+            run([PY, "-c", "import sys; from audio_separator.separator import Separator as S; "
+                 "S(model_file_dir=sys.argv[1]).load_model(model_filename=sys.argv[2])", d, model])
+        except Exception as e:
+            if model == SPLIT_MODELS["standard"]:
+                raise
+            failed.append(f"{model} ({e})")
+    return "stem-splitting models downloaded" + (f", except {', '.join(failed)}: fetched when first used" if failed else "")
 
 
 # ---------------------------------------------------------------- AI restoration tools

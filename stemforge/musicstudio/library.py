@@ -59,6 +59,9 @@ class Library:
                 if (t.get("finish") or {}).get("status") in ACTIVE:
                     t["finish"] = {"status": "failed", "message": "Stopped when the program closed."}
                     changed = True
+                if (t.get("stems") or {}).get("status") in ACTIVE:
+                    t["stems"].update(status="failed", message="Stopped when the program closed.")
+                    changed = True
             if changed:
                 self.save(s)
 
@@ -117,9 +120,9 @@ class Library:
                 return t
         raise KeyError(f"take {n}")
 
-    def add_take(self, song_id: str, n: int, seed: int | None) -> dict:
+    def add_take(self, song_id: str, n: int, seed: int | None, **more) -> dict:
         p = next(p for p in sorted(self.dir(song_id).glob(f"take_{n}.*")) if p.suffix in (".wav", ".png", ".mp4"))
-        t = dict(n=n, file=p.name, seed=seed)
+        t = dict(n=n, file=p.name, seed=seed, **more)
         if p.suffix == ".wav":
             t.update(seconds=round(sf.info(str(p)).duration, 2), peaks=peaks(p))
             if p.with_suffix(".abc").is_file():
@@ -200,8 +203,11 @@ class Library:
         except (OSError, ValueError):
             return {}
 
-    def save_settings(self, d: dict) -> None:
+    def save_settings(self, new: dict, first: bool = False) -> None:
         with self.lock:
+            old = self.settings()
+            one, two = (new, old) if first else (old, new)            # the second one wins
+            d = {k: {**one.get(k, {}), **two.get(k, {})} for k in ("drafts", "view")}
             tmp = self.root / "settings.tmp"
             tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
             os.replace(tmp, self.root / "settings.json")

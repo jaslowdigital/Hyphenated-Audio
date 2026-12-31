@@ -31,6 +31,8 @@ def params_for(req, take):
     if task == "lego":
         p.update(repainting_start=0.0, repainting_end=-1,
                  instruction=f"Generate the {req['instruments'][0].upper()} track based on the audio context:")
+    if task == "extract":
+        p["instruction"] = f"Extract the {take['track'].upper()} track from the audio:"
     if task == "complete":
         p["instruction"] = f"Complete the input track with {' | '.join(x.upper() for x in req['instruments'])}:"
     return p

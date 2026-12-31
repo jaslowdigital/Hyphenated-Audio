@@ -661,6 +661,10 @@ def test_settings_are_kept_with_the_songs(client, tmp_path):
     assert client.put("/api/settings", json=page).status_code == 200
     again = TestClient(server.create_app(Library(tmp_path / "songs")), base_url="http://127.0.0.1:7870")
     assert again.get("/api/settings").json() == page
+    client.put("/api/settings", json=dict(drafts=dict(song=dict(title="Starting"), sound=dict(bpm=9)), first=True))
+    client.put("/api/settings", json=dict(drafts=dict(speech=dict(script="hi"))))                    # another window
+    d = client.get("/api/settings").json()
+    assert d["drafts"] == dict(song=dict(title="Kept"), sound=dict(bpm=9), speech=dict(script="hi")) and d["view"] == page["view"]
     assert client.put("/api/settings", json=dict(drafts=dict(song=dict(lyrics="x" * 1_100_000)))).status_code == 413
     assert client.put("/api/settings", json=page, headers={"Origin": "https://evil.example"}).status_code == 403
 
@@ -827,3 +831,145 @@ def test_albums_and_what_you_did(client):
     assert get(i)["plays"] == 2 and get(i)["played"] and "downloaded" not in get(i)
     client.get(f"/api/items/{i}/takes/1/download/wav")
     assert get(i)["downloaded"]
+
+
+# ---- edits, stems, MIDI
+
+def test_edits(tmp_path):
+    import numpy as np
+    from stemforge.musicstudio import edits
+    x = np.full((48000 * 4, 2), 0.5)
+    x[48000:96000] = 0.25
+    sf.write(tmp_path / "a.wav", x, 48000, subtype="PCM_24")
+
+    def go(**k):
+        edits.edit(tmp_path / "a.wav", tmp_path / "b.wav", edits.Change(**k), server.ffmpeg)
+        return sf.read(tmp_path / "b.wav")[0]
+    y = go(do="crop", start=1, end=2)
+    assert len(y) == 48000 and abs(y[24000, 0] - 0.25) < 1e-3 and abs(y[0, 0]) < 1e-3
+    y = go(do="remove", start=1, end=2)
+    assert abs(len(y) - 48000 * 3) < 1000 and abs(y).min() > 0.45
+    assert abs(go(do="reverse")[48000 * 2 + 100, 0] - 0.25) < 1e-3
+    assert abs(go(do="fade_in", seconds=1)[0, 0]) < 1e-3 and abs(go(do="fade_out", seconds=1)[-1, 0]) < 1e-3
+    for keep in (True, False):
+        assert abs(len(go(do="speed", speed=200, keep_pitch=keep)) - 96000) < 3000
+    for bad in (dict(do="crop", start=2, end=2.1), dict(do="remove", start=0, end=4), dict(do="speed")):
+        with pytest.raises(ValueError):
+            go(**bad)
+
+
+def test_an_edit_is_a_new_version(client):
+    i = client.post("/api/create/song", json={**SONG, "versions": 1}).json()["id"]
+    wait(client, i, lambda s: s["status"] == "done")
+    r = client.post(f"/api/items/{i}/takes/1/edit", json=dict(do="crop", start=1, end=3)).json()
+    assert r["n"] == 2 and [t["n"] for t in r["item"]["takes"]] == [1, 2]
+    assert r["item"]["takes"][1]["seconds"] == 2 and r["item"]["takes"][1]["how"] == "Cropped to 0:01-0:03"
+    assert client.post(f"/api/items/{i}/takes/1/edit", json=dict(do="crop", start=1, end=1)).status_code == 422
+    assert client.post(f"/api/items/{i}/takes/9/edit", json=dict(do="reverse")).status_code == 404
+
+
+def test_split_keeps_the_song_whole(tmp_path, monkeypatch):
+    """The parts are fitted to the song, silent ones are left out, and a part plus the rest is the song again."""
+    import numpy as np
+    from stemforge import separate
+    from stemforge.musicstudio import stems
+    t = np.arange(48000 * 2) / 48000
+    voice, bass = 0.3 * np.sin(2 * np.pi * 440 * t), 0.3 * np.sin(2 * np.pi * 55 * t)
+    sf.write(tmp_path / "s.wav", np.stack([voice + bass] * 2, 1), 48000, subtype="PCM_24")
+
+    def fake(mix, out, log=print, quality=""):
+        out.mkdir()
+        t = np.arange(44100 * 2) / 44100                       # the real one answers at 44.1 kHz
+        for k, x in dict(vocals=0.3 * np.sin(2 * np.pi * 440 * t), bass=0.3 * np.sin(2 * np.pi * 55 * t), drums=0 * t).items():
+            sf.write(out / f"{k}.wav", np.stack([x, x], 1), 44100)
+        return {k: out / f"{k}.wav" for k in ("vocals", "bass", "drums")}
+    monkeypatch.setattr(separate, "separate", fake)
+    monkeypatch.setattr(stems, "voices", lambda vocals, out: dict(lead=vocals))
+    assert stems.split(tmp_path / "s.wav", tmp_path, [], False) == ["lead", "bass"]
+    assert stems.split(tmp_path / "s.wav", tmp_path, ["bass"], True) == ["bass", "not-bass"]
+    mix, a, b = (sf.read(tmp_path / f"{n}.wav")[0] for n in ("s", "bass", "not-bass"))
+    assert len(a) == len(mix) and abs(a + b - mix).max() < 1e-4
+    assert abs(b[2000:-2000, 0] - voice[2000:-2000]).max() < 0.02
+    with pytest.raises(RuntimeError, match="Piano"):
+        stems.split(tmp_path / "s.wav", tmp_path, ["piano"], False)
+    monkeypatch.setattr(separate, "separate", lambda *a, **k: {})
+    with pytest.raises(RuntimeError, match="isn't installed"):
+        stems.split(tmp_path / "s.wav", tmp_path, [], False)
+
+
+@pytest.fixture
+def splitter(monkeypatch, tmp_path):
+    """Stands in for the separator's process."""
+    f = tmp_path / "splitter.py"
+    f.write_text(textwrap.dedent("""
+        import json, sys, time
+        import numpy as np, soundfile as sf
+        req = json.load(open(sys.argv[1]))
+        print("a log line")
+        print(json.dumps(dict(stage="Separating the instruments", progress=0.1)), flush=True)
+        if req["want"] == ["other"]:
+            time.sleep(30)
+        if req["want"] == ["piano"]:
+            print(json.dumps(dict(error="Piano couldn't be separated.")))
+            sys.exit(1)
+        x, sr = sf.read(req["src"])
+        t = np.arange(len(x)) / sr
+        names = req["want"] or ["lead", "drums", "bass"]
+        for i, k in enumerate(names):
+            y = 0.3 * np.sin(2 * np.pi * 110 * (i + 1) * t) * (t % 0.5 < 0.35)
+            sf.write(req["out"] + f"/{k}.wav", np.stack([y, y], 1), sr, subtype="PCM_24")
+            if req["rest"]:
+                sf.write(req["out"] + f"/not-{k}.wav", x, sr, subtype="PCM_24")
+                names = names + ["not-" + k]
+        print(json.dumps(dict(parts=names)))
+    """))
+    real = engine.follow
+    monkeypatch.setattr(engine, "follow", lambda cmd, *a: real([sys.executable, f, cmd[-1]], *a))
+
+
+def test_stems_and_midi(client, splitter):
+    i = client.post("/api/create/song", json={**SONG, "versions": 1, "title": "Song"}).json()["id"]
+    wait(client, i, lambda s: s["status"] == "done")
+    url = f"/api/items/{i}/takes/1"
+    stems = lambda s: s["takes"][0].get("stems") or {}
+
+    def split(**k):
+        r = client.post(f"{url}/stems", json=k)
+        assert r.status_code == 200, r.text
+        return stems(wait(client, i, lambda s: stems(s)["status"] not in ("queued", "working")))
+    x = split()
+    assert x["status"] == "done" and [p["id"] for p in x["parts"]] == ["lead-1", "drums-1", "bass-1"] and x["parts"][0]["name"] == "Lead Vocal"
+    x = split(want=["bass"], rest=True)
+    assert [p["id"] for p in x["parts"][3:]] == ["bass-2", "not-bass-1"] and x["parts"][4]["name"] == "Everything but Bass"
+    x = split(want=["strings", "brass", "bass"])                                   # the separator, then the Fast engine
+    assert [(p["id"], p["redrawn"]) for p in x["parts"][5:]] == [("bass-3", False), ("strings-1", True), ("brass-1", True)]
+    x = split(want=["piano"])
+    assert x["status"] == "failed" and "Piano" in x["message"] and len(x["parts"]) == 8
+    for bad in (dict(want=["kazoo"]), dict(want=["bass", "drums"], rest=True), dict(want=["strings"], rest=True)):
+        assert client.post(f"{url}/stems", json=bad).status_code == 422
+
+    client.post(f"{url}/stems", json=dict(want=["other"]))
+    wait(client, i, lambda s: stems(s)["status"] == "working")
+    assert client.post(f"{url}/stems", json={}).status_code == 409 and client.delete(f"/api/items/{i}").status_code == 409
+    client.post(f"{url}/stems/stop")
+    assert stems(wait(client, i, lambda s: stems(s)["status"] != "working"))["status"] == "stopped"
+
+    for kind, start in dict(play=b"RIFF", wav=b"RIFF", mp3=(b"ID3", b"\xff"), without=b"RIFF", mid=b"MThd").items():
+        r = client.get(f"{url}/stems/bass-1/{kind}")
+        assert r.status_code == 200 and r.content.startswith(start), kind
+    assert client.get(f"{url}/stems/strings-1/without").status_code == 404
+    assert client.get(f"{url}/stems/nope-1/wav").status_code == 404
+    z = zipfile.ZipFile(io.BytesIO(client.get(f"{url}/parts/wav?ids=lead-1,bass-2").content))
+    assert z.namelist() == ["Song - Lead Vocal.wav", "Song - Bass 2.wav"]
+    import pretty_midi
+    m = pretty_midi.PrettyMIDI(io.BytesIO(client.get(f"{url}/parts/mid?ids=lead-1,bass-1,not-bass-1").content))
+    assert [x.name for x in m.instruments] == ["Lead Vocal", "Bass"]
+    client.patch(f"{url}/stems/bass-1", json=dict(like=1))
+    s = next(s for s in client.get("/api/state").json()["items"] if s["id"] == i)
+    assert next(p for p in stems(s)["parts"] if p["id"] == "bass-1")["like"] == 1
+
+
+def test_fast_engine_plays_a_part_again():
+    p = runner("ace").params_for(dict(task="extract", model="acestep-v15-base", caption="", lyrics="", instrumental=False, source="a.wav"),
+                                 dict(seed=1, track="strings"))
+    assert p["instruction"] == "Extract the STRINGS track from the audio:" and p["src_audio"] == "a.wav" and not p["thinking"]

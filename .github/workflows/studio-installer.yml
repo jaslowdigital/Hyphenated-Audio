@@ -123,7 +123,9 @@ jobs:
               Invoke-RestMethod http://127.0.0.1:7870/api/settings -Method Put -ContentType application/json -Body $body | Out-Null
               '{"styles":[{"name":"My style","text":"soul"}]}' | Set-Content "$env:HYPHENATED_SONGS\shelf.json" -Encoding ascii
             } else {
-              if ((Invoke-RestMethod http://127.0.0.1:7870/api/settings).drafts.song.title -ne "Kept title") { throw "the update lost the settings" }
+              $title = (Invoke-RestMethod http://127.0.0.1:7870/api/settings).drafts.song.title
+              Write-Host "settings after the update: '$title'"
+              if ($title -ne "Kept title") { throw "the update lost the settings" }
               if ((Get-Content "$env:HYPHENATED_SONGS\shelf.json" -Raw) -notmatch "My style") { throw "the update lost the saved styles" }
               $e = (Invoke-RestMethod http://127.0.0.1:7870/api/state).setup.engines.ace
               if (-not $e.installed -or $e.outdated) { throw "the update lost the engine" }

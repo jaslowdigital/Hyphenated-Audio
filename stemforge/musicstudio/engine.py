@@ -294,6 +294,44 @@ def generate(key: str, request: dict, out_dir: Path, on_event, cancelled: thread
                                    "in this item's folder.")
 
 
+def follow(cmd: list, on_event, cancelled: threading.Event) -> dict:
+    """Run a helper that prints JSON lines like an engine does, until it ends. Returns its last line without a stage."""
+    proc, lines, log, last = _spawn(cmd, cwd=ROOT), queue.Queue(), deque(maxlen=60), {}
+
+    def pump():
+        for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)
+    threading.Thread(target=pump, daemon=True).start()
+    try:
+        while True:
+            if cancelled.is_set():
+                raise Stopped
+            try:
+                line = lines.get(timeout=0.3)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            try:
+                e = json.loads(line) if line.startswith("{") else None
+            except ValueError:
+                e = None
+            if not isinstance(e, dict):
+                log.append(line.rstrip())
+            elif "stage" in e:
+                on_event(e)
+            else:
+                last = e
+        code = proc.wait()
+    finally:
+        stop(proc)
+    if code or "error" in last:
+        print("\n".join(log))
+        raise EngineError(last.get("error") or f"This stopped unexpectedly (code {code}). {log[-1] if log else ''}")
+    return last
+
+
 class Installer:
     """Runs the installer for one engine at a time and keeps its latest output for the interface."""
 

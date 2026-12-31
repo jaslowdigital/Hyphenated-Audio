@@ -9,7 +9,9 @@ import queue
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
+import zipfile
 import threading
 import time
 from pathlib import Path
@@ -23,8 +25,8 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from . import NAME, VERSION, create, engine, login, score
-from .library import ACTIVE, GROUPS, SHELVES, Library, safe_name
+from . import NAME, VERSION, create, edits, engine, login, score, stems
+from .library import ACTIVE, GROUPS, SHELVES, Library, peaks, safe_name
 
 WEB = Path(__file__).with_name("web")
 ASSETS = engine.ROOT / "assets"
@@ -55,8 +57,10 @@ class Saved(BaseModel):
 
 
 class PageSettings(BaseModel):
+    """What changed on the page. Only that, so two open windows don't undo each other."""
     drafts: dict = {}
     view: dict = {}
+    first: bool = False                       # a page's starting values: never over something that's saved
 
 
 class NewVoice(BaseModel):
@@ -75,6 +79,15 @@ class FinishRequest(BaseModel):
     midi: bool = True
     master: bool = True
     strength: int = Field(40, ge=0, le=100)
+
+
+class Split(BaseModel):
+    want: list[str] = Field([], max_length=20)         # empty: every instrument that can be heard
+    rest: bool = False                                 # one instrument, and the song without it
+
+
+class Opinion(BaseModel):
+    like: int = Field(0, ge=-1, le=1)
 
 
 class ScoreEdit(BaseModel):
@@ -126,6 +139,10 @@ class Worker:
     def add_finish(self, song_id: str, n: int, opts: FinishRequest) -> None:
         self.jobs.put(("finish", song_id, n, opts))
 
+    def add_split(self, song_id: str, n: int, ask: dict) -> None:
+        self.cancel[f"{song_id}/{n}"] = threading.Event()
+        self.jobs.put(("split", song_id, n, ask))
+
     def _loop(self):
         while True:
             kind, song_id, n, opts = self.jobs.get()
@@ -133,6 +150,8 @@ class Worker:
             try:
                 if kind == "finish":
                     self._finish(song_id, n, opts)
+                elif kind == "split":
+                    self._split(song_id, n, opts)
                 else:
                     (self._make if kind == "make" else self._help)(song_id, opts)
             except KeyError:
@@ -142,7 +161,7 @@ class Worker:
             finally:
                 self.now = None
                 if kind != "finish":
-                    self.cancel.pop(song_id, None)
+                    self.cancel.pop(f"{song_id}/{n}" if kind == "split" else song_id, None)
 
     def _event(self, e: dict):
         if self.now is None:
@@ -238,6 +257,50 @@ class Worker:
         self.lib.update(song_id, lambda s: s.update(status="done" if s["takes"] else status,
                                                        message=message or s.pop("note", "")))
 
+    def _split(self, song_id: str, n: int, ask: dict):
+        flag = self.cancel[f"{song_id}/{n}"]
+        song, d = self.lib.get(song_id), self.lib.dir(song_id)
+        src = d / self.lib.take(song, n)["file"]
+
+        def put(new=(), **kw):
+            def change(s):
+                t = self.lib.take(s, n)
+                x = t.setdefault("stems", dict(parts=[]))
+                for key, wav in new:
+                    v = max((p["v"] for p in x["parts"] if p["key"] == key), default=0) + 1
+                    to = d / "stems" / str(n) / f"{key}-{v}.wav"
+                    to.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(wav, to)
+                    x["parts"].append(dict(id=f"{key}-{v}", key=key, name=stems.name_of(key), v=v, peaks=peaks(to),
+                                           file=to.relative_to(d).as_posix(), redrawn=key in stems.REDRAWN))
+                x.update(kw)
+            self.lib.update(song_id, change)
+        put(status="working", message="")
+        event = lambda e: self._event(e | dict(take=n))
+        try:
+            with tempfile.TemporaryDirectory(prefix="hyph_stems_", ignore_cleanup_errors=True) as tmp:
+                tmp = Path(tmp)
+                cut = [k for k in ask["want"] if k in stems.PARTS]
+                if cut or not ask["want"]:
+                    engine.release()                     # the separator needs the graphics card
+                    req = tmp / "split.json"
+                    req.write_text(json.dumps(dict(src=str(src), out=str(tmp), want=cut, rest=ask["rest"])), encoding="utf-8")
+                    done = engine.follow([sys.executable, "-m", "stemforge.musicstudio.stems", req], event, flag)
+                    put([(k, tmp / f"{k}.wav") for k in done.get("parts", [])])
+                again = [k for k in ask["want"] if k in stems.REDRAWN]
+                if again:
+                    seed, x = secrets.randbelow(2**31), song["settings"]
+                    engine.generate("ace", dict(
+                        task="extract", model="acestep-v15-base", source=str(src), seconds=0, exclude="", instrumental=False,
+                        caption=str(x.get("styles") or "")[:500], lyrics="", language=x.get("language") or "",
+                        plan=[dict(n=i + 1, seed=seed, track=k) for i, k in enumerate(again)]), tmp,
+                        lambda e: put([(again[int(e["done"]) - 1], tmp / f"take_{e['done']}.wav")]) if "done" in e else event(e), flag)
+            put(status="done")
+        except engine.Stopped:
+            put(status="stopped", message="You stopped this.")
+        except Exception as e:
+            put(status="failed", message=str(e))
+
     def _finish(self, song_id: str, n: int, opts: FinishRequest):
         from ..ingest import safe_name as stem_name
         from ..pipeline import JobOptions, run_job
@@ -315,7 +378,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         return dict(name=NAME, version=VERSION, setup=installer.state(), now=worker.now, rev=now,
                     items=lib.all() if rev != now else None, shelf=lib.shelf(),
                     folder=str(lib.root), can_split=bool(available_backend()), ffmpeg=bool(shutil.which("ffmpeg")),
-                    keys=create.KEYS, spoken=create.SPOKEN, hosted=bool(domain), languages=create.LANGUAGES, instruments=create.INSTRUMENTS, assist=worker.assist)
+                    parts=stems.PARTS, redrawn=stems.REDRAWN, keys=create.KEYS, spoken=create.SPOKEN, hosted=bool(domain), languages=create.LANGUAGES, instruments=create.INSTRUMENTS, assist=worker.assist)
 
     def need(key: str):
         if not engine.installed(key):
@@ -337,10 +400,10 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
 
     @app.put("/api/settings")
     def put_settings(r: PageSettings):
-        d = r.model_dump()
+        d = r.model_dump(exclude={"first"})
         if len(json.dumps(d)) > 1_000_000:
             raise HTTPException(413, "That's too much to save.")
-        lib.save_settings(d)
+        lib.save_settings(d, r.first)
         return {}
 
     @app.post("/api/voices")
@@ -494,8 +557,10 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         lib.change_shelf(lambda d: d.update({shelf: [x for x in d[shelf] if x["id"] != entry]}))
         return {}
 
+    editing = threading.Lock()
+
     def not_busy(s):
-        if s["status"] in ACTIVE or any((t.get("finish") or {}).get("status") in ACTIVE for t in s["takes"]):
+        if s["status"] in ACTIVE or any((t.get(x) or {}).get("status") in ACTIVE for t in s["takes"] for x in ("finish", "stems")):
             raise HTTPException(409, "This is still being worked on. Stop it or let it finish first.")
 
     @app.patch("/api/items/{song_id}")
@@ -569,6 +634,141 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         s = lib.update(song_id, queue_it)
         worker.add_finish(song_id, n, r)
         return s
+
+    @app.post("/api/items/{song_id}/takes/{n}/edit")
+    def edit_sound(song_id: str, n: int, c: edits.Change):
+        with editing:                                    # one at a time, so two edits can't take the same number
+            s = lib.get(song_id)
+            t, d = lib.take(s, n), lib.dir(song_id)
+            if s["status"] in ACTIVE:
+                raise HTTPException(409, "This is still being made. Edit it when it's done.")
+            if not t["file"].endswith(".wav"):
+                raise HTTPException(409, "Only sound can be edited like this.")
+            new = max(x["n"] for x in s["takes"]) + 1
+            tmp = d / "edit.wav"
+            try:
+                edits.edit(d / t["file"], tmp, c, ffmpeg)
+            except (ValueError, RuntimeError) as e:
+                raise HTTPException(422, str(e))
+            os.replace(tmp, d / f"take_{new}.wav")
+            return dict(n=new, item=lib.add_take(song_id, new, None, how=c.about(), source=n))
+
+    @app.post("/api/items/{song_id}/takes/{n}/stems")
+    def split(song_id: str, n: int, r: Split):
+        unknown = [k for k in r.want if k not in stems.PARTS and k not in stems.REDRAWN]
+        if unknown or (r.rest and (len(r.want) != 1 or r.want[0] not in stems.PARTS)):
+            raise HTTPException(422, "Choose an instrument from the list.")
+        if any(k in stems.REDRAWN for k in r.want):
+            need("ace")
+
+        def queue_it(s):
+            t = lib.take(s, n)
+            if s["kind"] not in SOUNDING:
+                raise HTTPException(409, "Only music can be taken apart.")
+            if (t.get("stems") or {}).get("status") in ACTIVE:
+                raise HTTPException(409, "This is already being taken apart.")
+            t.setdefault("stems", dict(parts=[])).update(status="queued", message="")
+        s = lib.update(song_id, queue_it)
+        worker.add_split(song_id, n, dict(want=list(dict.fromkeys(r.want)), rest=r.rest))
+        return s
+
+    @app.post("/api/items/{song_id}/takes/{n}/stems/stop")
+    def stop_split(song_id: str, n: int):
+        flag = worker.cancel.get(f"{song_id}/{n}")
+        if flag:
+            flag.set()
+        return {}
+
+    def part(song_id, n, entry):
+        t = lib.take(lib.get(song_id), n)
+        for p in (t.get("stems") or {}).get("parts", []):
+            if p["id"] == entry:
+                return t, p
+        raise KeyError(entry)
+
+    @app.patch("/api/items/{song_id}/takes/{n}/stems/{entry}")
+    def like_part(song_id: str, n: int, entry: str, r: Opinion):
+        part(song_id, n, entry)
+        return lib.update(song_id, lambda s: [p.update(like=r.like) for p in lib.take(s, n)["stems"]["parts"] if p["id"] == entry])
+
+    def part_midi(song_id, n, entry):
+        t, p = part(song_id, n, entry)
+        d = lib.dir(song_id)
+        out = (d / p["file"]).with_suffix(".mid")
+        with editing:
+            if not out.is_file() and not stems.midi(d / p["file"], d / t["file"], p["key"], out):
+                return None
+        return out
+
+    def temporary(suffix):
+        fd, tmp = tempfile.mkstemp(suffix=suffix)
+        os.close(fd)
+        return tmp
+
+    @app.get("/api/items/{song_id}/takes/{n}/stems/{entry}/{kind}")
+    def part_file(song_id: str, n: int, entry: str, kind: str):
+        """One part as heard (play), wav, mp3, mid, or the song without it (without)."""
+        t, p = part(song_id, n, entry)
+        song, src = lib.get(song_id), lib.dir(song_id) / p["file"]
+        if kind == "play":
+            return FileResponse(src, media_type="audio/wav")
+        name = f"{safe_name(song['title'])} - {p['name']}"
+        if kind == "wav":
+            lib.did(song_id, "downloaded")
+            return FileResponse(src, filename=f"{name}.wav")
+        if kind == "mid":
+            f = part_midi(song_id, n, entry)
+            if not f:
+                raise HTTPException(409, f"No notes were found in {p['name']}.")
+            lib.did(song_id, "downloaded")
+            return FileResponse(f, filename=f"{name}.mid")
+        if kind == "mp3":
+            tmp = temporary(".mp3")
+            try:
+                ffmpeg("-i", str(src), "-c:a", "libmp3lame", "-b:a", "320k", "-metadata", f"title={name}", tmp)
+            except RuntimeError as e:
+                os.unlink(tmp)
+                raise HTTPException(409, str(e))
+            lib.did(song_id, "downloaded")
+            return FileResponse(tmp, filename=f"{name}.mp3", background=BackgroundTask(os.unlink, tmp))
+        if kind == "without" and not p["redrawn"]:
+            mix, sr = sf.read(str(lib.dir(song_id) / t["file"]), dtype="float32", always_2d=True)
+            tmp = temporary(".wav")
+            sf.write(tmp, stems.fit(lib.dir(song_id) / t["file"], sr, len(mix)) - stems.fit(src, sr, len(mix)), sr, subtype="PCM_24")
+            lib.did(song_id, "downloaded")
+            return FileResponse(tmp, filename=f"{safe_name(song['title'])} without {p['name']}.wav", background=BackgroundTask(os.unlink, tmp))
+        raise HTTPException(404, "That file isn't there.")
+
+    @app.get("/api/items/{song_id}/takes/{n}/parts/{kind}")
+    def all_parts(song_id: str, n: int, kind: str, ids: str):
+        """Several parts in one download: a zip of wav or mp3, or one MIDI file with a track for each."""
+        song, d = lib.get(song_id), lib.dir(song_id)
+        chosen = [part(song_id, n, i)[1] for i in dict.fromkeys(ids.split(","))]
+        title = safe_name(song["title"])
+        if kind == "mid":
+            files = [f for f in (part_midi(song_id, n, p["id"]) for p in chosen if not p["key"].startswith("not-")) if f]
+            if not files:
+                raise HTTPException(409, "No notes were found.")
+            tmp = temporary(".mid")
+            stems.join_midi(files, tmp)
+            lib.did(song_id, "downloaded")
+            return FileResponse(tmp, filename=f"{title} - all parts.mid", background=BackgroundTask(os.unlink, tmp))
+        if kind not in ("wav", "mp3"):
+            raise HTTPException(404, "That file isn't there.")
+        tmp = temporary(".zip")
+        try:
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z, tempfile.TemporaryDirectory() as work:
+                for p in chosen:
+                    f = d / p["file"]
+                    if kind == "mp3":
+                        f = Path(work) / "part.mp3"
+                        ffmpeg("-i", str(d / p["file"]), "-c:a", "libmp3lame", "-b:a", "320k", str(f))
+                    z.write(f, f"{title} - {p['name']}{' ' + str(p['v']) if p['v'] > 1 else ''}.{kind}")
+        except RuntimeError as e:
+            os.unlink(tmp)
+            raise HTTPException(409, str(e))
+        lib.did(song_id, "downloaded")
+        return FileResponse(tmp, filename=f"{title} - stems ({kind}).zip", background=BackgroundTask(os.unlink, tmp))
 
     @app.get("/api/items/{song_id}/takes/{n}/file")
     def file(song_id: str, n: int):
