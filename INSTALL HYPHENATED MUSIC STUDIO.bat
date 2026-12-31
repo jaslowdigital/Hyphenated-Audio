@@ -6,6 +6,7 @@ title Install Hyphenated Music Studio
 set "FROM=%~dp0"
 set "APP=%LOCALAPPDATA%\Programs\Hyphenated Music Studio"
 if not exist "%FROM%scripts\setup_studio.bat" goto zipped
+curl.exe -s -m 3 http://127.0.0.1:7870/api/state 2>nul | findstr /c:"Hyphenated Music Studio" >nul && goto open
 
 echo.
 echo  Installing Hyphenated Music Studio. Keep this window open.
@@ -42,6 +43,13 @@ exit /b 0
 echo.
 echo  Unzip the download first: right-click the ZIP file, choose "Extract All",
 echo  then open this file again from the new folder.
+echo.
+pause
+exit /b 1
+
+:open
+echo.
+echo  Hyphenated Music Studio is open. Close it with Quit in its menu, then open this file again.
 echo.
 pause
 exit /b 1

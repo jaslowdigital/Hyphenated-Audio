@@ -17,6 +17,7 @@ if errorlevel 1 goto nouv
 if not exist .venv\Scripts\python.exe uv venv --seed --python 3.11 .venv || goto failed
 uv pip install --python .venv\Scripts\python.exe -r requirements.txt || goto failed
 uv pip install --python .venv\Scripts\python.exe --no-deps basic-pitch || goto failed
+set "PATH=%PATH%;%LOCALAPPDATA%\Microsoft\WinGet\Links"
 where ffmpeg >nul 2>nul
 if errorlevel 1 winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements
 type nul > .studio-ready
