@@ -18,7 +18,7 @@ jobs:
         run: |
           mkdir -p dist/app/tools
           git archive HEAD LICENSE THIRD-PARTY-LICENSES.md requirements.txt music_studio.py assets stemforge \
-            scripts/install_extras.py scripts/setup_studio.bat "Hyphenated Music Studio.bat" | tar x -C dist/app
+            scripts/install_extras.py scripts/setup_studio.bat "Hyphenated Music Studio.bat" "Hyphenated Music Studio Online.bat" | tar x -C dist/app
           python -m pip install -q uv
           cp "$(python -c 'import uv; print(uv.find_uv_bin())' | tr '\\' /)" dist/app/tools/uv.exe
       - name: Build the installer
@@ -55,6 +55,29 @@ jobs:
           if (-not (Test-Path ([Environment]::GetFolderPath('Desktop') + "\Hyphenated Music Studio.lnk"))) { throw "no desktop icon" }
           Invoke-RestMethod http://127.0.0.1:7870/api/quit -Method Post | Out-Null
           if (-not $run.WaitForExit(20000)) { throw "Quit didn't close it" }
+      - name: Start it for a domain, with a login
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\Hyphenated Music Studio"
+          $env:HYPHENATED_SONGS = "$env:RUNNER_TEMP\songs"
+          $env:HYPHENATED_DOMAIN = "music.example.com"
+          $env:HYPHENATED_PASSWORD = "a password for this test"
+          $run = Start-Process cmd -PassThru -WorkingDirectory $app -ArgumentList '/s /c ""Hyphenated Music Studio Online.bat" < nul > "%RUNNER_TEMP%\online.log" 2>&1"'
+          $code = 0
+          foreach ($i in 1..40) {
+            Start-Sleep 3
+            $code = curl.exe -s -o NUL -w "%{http_code}" -H "Host: music.example.com" http://127.0.0.1:7870/login
+            if ($code -eq 200) { break }
+          }
+          Get-Content "$env:RUNNER_TEMP\online.log" -Tail 20
+          if ($code -ne 200) { throw "no login page: $code" }
+          $code = curl.exe -s -o NUL -w "%{http_code}" -H "Host: music.example.com" http://127.0.0.1:7870/api/state
+          if ($code -ne 401) { throw "open without signing in: $code" }
+          '{"password":"a password for this test"}' | Set-Content "$env:RUNNER_TEMP\p.json" -Encoding ascii
+          $code = curl.exe -s -o NUL -w "%{http_code}" -H "Host: music.example.com" -H "Origin: https://music.example.com" -H "Content-Type: application/json" --data "@$env:RUNNER_TEMP\p.json" http://127.0.0.1:7870/api/login
+          if ($code -ne 200) { throw "can't sign in: $code" }
+          taskkill /T /F /PID $run.Id
+          exit 0
       - name: Studio tests with the installed Python
         timeout-minutes: 12
         shell: pwsh

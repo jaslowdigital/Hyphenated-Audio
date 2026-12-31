@@ -32,6 +32,7 @@ Type: files; Name: "{app}\.studio-ready"
 
 [Icons]
 Name: "{autodesktop}\{#Name}"; Filename: "{app}\{#Name}.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\hyphenated-audio.ico"; Flags: runminimized
+Name: "{autoprograms}\{#Name} Online"; Filename: "{app}\{#Name} Online.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\hyphenated-audio.ico"
 Name: "{autoprograms}\{#Name}"; Filename: "{app}\{#Name}.bat"; WorkingDir: "{app}"; IconFilename: "{app}\assets\hyphenated-audio.ico"; Flags: runminimized
 
 [Run]

@@ -47,11 +47,59 @@ def open_window(url: str) -> None:
     webbrowser.open(url)
 
 
+def login_file() -> Path:
+    from stemforge.musicstudio.library import default_root
+    return Path(os.environ.get("HYPHENATED_LOGIN", default_root() / "login.json"))
+
+
+def saved_domain() -> str:
+    try:
+        return login_file().with_name("domain.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def online_here(domain: str, port: int) -> bool:
+    """Whether this computer is already running the studio for this domain."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/login", headers={"Host": domain}), timeout=2) as r:
+            return b"Hyphenated Music Studio" in r.read()
+    except Exception:
+        return False
+
+
+def taken(port: int) -> bool:
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def ask_once(args, door, clean_domain) -> None:
+    """The questions the Online icon asks the first time."""
+    from getpass import getpass
+    args.domain = args.domain or saved_domain()
+    while not args.domain:
+        try:
+            args.domain = clean_domain(input("Your domain, for example music.example.com: "))
+        except ValueError as e:
+            print(e)
+    file = login_file().with_name("domain.txt")
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(clean_domain(args.domain), encoding="utf-8")
+    while not (door.ready or os.environ.get("HYPHENATED_PASSWORD")):
+        first = getpass("Choose a password for signing in (it stays hidden while you type): ")
+        try:
+            if first == getpass("Type it again: "):
+                door.set_password(first)
+            else:
+                print("Those weren't the same.")
+        except ValueError as e:
+            print(e)
+
+
 def host(args) -> None:
     """The studio on a domain, with a login."""
-    from stemforge.musicstudio.library import default_root
     from stemforge.musicstudio.login import Login, clean_domain
-    door = Login(Path(os.environ.get("HYPHENATED_LOGIN", default_root() / "login.json")))
+    door = Login(login_file())
     given = os.environ.get("HYPHENATED_PASSWORD", "")
     try:
         if args.set_password:
@@ -62,6 +110,8 @@ def host(args) -> None:
             door.set_password(first)
             print("Password set. Everyone who was signed in has to sign in again.")
             return
+        if args.online:
+            ask_once(args, door, clean_domain)
         domain = clean_domain(args.domain)
         if given and not door.matches(given):
             door.set_password(given)
@@ -69,12 +119,21 @@ def host(args) -> None:
         raise SystemExit(str(e))
     if not door.ready:
         raise SystemExit("Choose a password first:  python music_studio.py --set-password")
+    if online_here(domain, args.port):
+        print(f"Already running for https://{domain}")
+        return
+    if taken(args.port):
+        raise SystemExit("The studio is already open on this computer. Close it with Quit in its menu, then start this again."
+                         if running(f"http://127.0.0.1:{args.port}/") else f"The studio is already online for {on}. Close its window first."
+                         if (on := saved_domain()) and online_here(on, args.port) else f"Port {args.port} is used by another program.")
     os.environ.pop("HYPHENATED_PASSWORD", None)            # the engines don't need to see it
     from stemforge import torch_guard
     torch_guard.preload()
     import uvicorn
     from stemforge.musicstudio.server import create_app
     print(f"Hyphenated Music Studio is running for https://{domain}, on {args.bind}:{args.port}", flush=True)
+    if args.online:
+        print("Keep this window open. Closing it takes the studio offline.", flush=True)
     uvicorn.run(create_app(domain=domain, door=door), host=args.bind, port=args.port, log_level="warning",
                 proxy_headers=False, timeout_graceful_shutdown=3)
 
@@ -85,10 +144,11 @@ def main() -> None:
     ap.add_argument("--no-window", action="store_true", help="start the program without opening its window")
     ap.add_argument("--domain", default=os.environ.get("HYPHENATED_DOMAIN", ""),
                     help="put it on this domain, with a login. Needs a web server with HTTPS in front: see hosting/README.md")
+    ap.add_argument("--online", action="store_true", help="like --domain, but asks for the domain and password the first time")
     ap.add_argument("--set-password", action="store_true", help="choose the password for the login, then stop")
     ap.add_argument("--bind", default="127.0.0.1", help="the address to listen on. Leave this alone outside a container")
     args = ap.parse_args()
-    if args.set_password or args.domain:
+    if args.set_password or args.domain or args.online:
         return host(args)
     if args.bind != "127.0.0.1":
         raise SystemExit("--bind only works together with --domain: without a login, anyone on your network could use it.")
@@ -98,9 +158,13 @@ def main() -> None:
         if not args.no_window:
             open_window(url)
         return
-    with socket.socket() as s:
-        if s.connect_ex(("127.0.0.1", args.port)) == 0:
-            raise SystemExit(f"Port {args.port} is used by another program. Start with --port and another number.")
+    if (domain := saved_domain()) and online_here(domain, args.port):
+        print(f"It's running for https://{domain}, so that's where to open it.")
+        if not args.no_window:
+            open_window(f"https://{domain}/")
+        return
+    if taken(args.port):
+        raise SystemExit(f"Port {args.port} is used by another program. Start with --port and another number.")
 
     from stemforge import torch_guard
     torch_guard.preload()

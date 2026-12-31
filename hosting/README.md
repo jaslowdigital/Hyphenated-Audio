@@ -2,6 +2,10 @@
 
 The same program, on a server, behind a login. You open `https://your-domain` from any device and sign in with one password. Everyone who has the password shares one library.
 
+**On your own Windows PC, use [OWN-PC.md](OWN-PC.md) instead.** The steps below are for a Linux server, such as a rented one.
+
+You can do both, with two different addresses, such as `music.` and `studio.` your domain. They don't share songs: each has its own library.
+
 ## What you need
 
 - **A Linux server with an NVIDIA graphics card.** The models run on that server, so it needs the card: 12 GB of memory for Fast songs, 16 GB for Composer, 24 GB for video. A normal web host or small VPS can't make songs. This can be a rented GPU server, or a PC of your own that stays on.

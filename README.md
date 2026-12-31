@@ -72,7 +72,7 @@ Each tab asks to install its engine the first time. These sizes and graphics car
 | Visuals, image | 41 GB | 16 GB |
 | Visuals, video | 43 GB | 24 GB |
 
-**On your own domain:** the same program can run on a server with an NVIDIA card, behind a login, so you can use it from any device. See [hosting/README.md](hosting/README.md).
+**On your own domain:** the same program can run behind a login, so you can use it from any device: [from your own Windows PC](hosting/OWN-PC.md) or [on a rented server](hosting/README.md) with an NVIDIA card.
 
 **The Composer has its own terms.** Its model, YuE2, is free for individual musicians and creators, who may sell the songs they make with it. A company needs a commercial license from its makers. The program shows this and asks you to accept it before installing.
 
