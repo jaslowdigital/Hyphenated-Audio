@@ -7,6 +7,8 @@ pretty_midi>=0.2.10
 gradio>=6.0,<7
 noisereduce>=3.0
 pedalboard>=0.9          # hosts your own VST3 / AU plugins
+fastapi>=0.110           # Hyphenated Music Studio's local server
+uvicorn>=0.27
 httpx>=0.27              # talks to the ACE-Step server (AI Studio)
 
 # Basic Pitch (audio -> MIDI) runtime, without TensorFlow.

@@ -1,0 +1,59 @@
+name: studio installer
+on:
+  push:
+    paths: ["stemforge/**", "music_studio.py", "installer/**", "scripts/**", "requirements.txt", "*.bat",
+            "tests/test_musicstudio.py", "tests/fake_engines/**", ".github/workflows/studio-installer.yml"]
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Gather the program files
+        shell: bash
+        run: |
+          mkdir -p dist/app/tools
+          git archive HEAD LICENSE THIRD-PARTY-LICENSES.md requirements.txt music_studio.py assets stemforge \
+            scripts/install_extras.py scripts/setup_studio.bat "Hyphenated Music Studio.bat" | tar x -C dist/app
+          python -m pip install -q uv
+          cp "$(python -c 'import uv; print(uv.find_uv_bin())' | tr '\\' /)" dist/app/tools/uv.exe
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc installer\studio.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hyphenated-Music-Studio-Setup
+          path: dist/Hyphenated-Music-Studio-Setup.exe
+          if-no-files-found: error
+      - name: Install it, set it up and start it
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\Hyphenated Music Studio"
+          $p = Start-Process dist\Hyphenated-Music-Studio-Setup.exe -Wait -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES',"/DIR=`"$app`""
+          if ($p.ExitCode) { throw "installer exit code $($p.ExitCode)" }
+          $env:HYPHENATED_SONGS = "$env:RUNNER_TEMP\songs"
+          $run = Start-Process cmd -PassThru -WorkingDirectory $app -ArgumentList '/c','"Hyphenated Music Studio.bat" --no-window < nul > "%RUNNER_TEMP%\studio.log" 2>&1'
+          $ok = $false
+          foreach ($i in 1..180) {
+            Start-Sleep 5
+            try { $s = Invoke-RestMethod http://127.0.0.1:7870/api/state -TimeoutSec 4; $ok = $true; break } catch {}
+            if ($run.HasExited) { break }
+          }
+          Get-Content "$env:RUNNER_TEMP\studio.log" -Tail 40
+          if (-not $ok) { throw "the studio didn't start" }
+          if ($s.name -ne "Hyphenated Music Studio" -or $s.setup.engines.song.installed) { throw "unexpected state" }
+          if ((Invoke-WebRequest http://127.0.0.1:7870/ -UseBasicParsing).StatusCode -ne 200) { throw "no page" }
+          if (-not (Test-Path ([Environment]::GetFolderPath('Desktop') + "\Hyphenated Music Studio.lnk"))) { throw "no desktop icon" }
+          Invoke-RestMethod http://127.0.0.1:7870/api/quit -Method Post | Out-Null
+          if (-not $run.WaitForExit(20000)) { throw "Quit didn't close it" }
+      - name: Studio tests with the installed Python
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\Hyphenated Music Studio\.venv\Scripts\python.exe" -m pytest -q tests/test_musicstudio.py'

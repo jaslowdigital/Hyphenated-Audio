@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hyphenated Music Studio</title>
+<link rel="icon" href="/assets/hyphenated-audio.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <section id="create" aria-label="Create">
+    <header>
+      <img src="/assets/logo.png" alt="" width="38" height="38">
+      <h1>Hyphenated Music Studio</h1>
+      <button id="menu" class="ic" type="button" aria-label="About and quit" title="About and quit"></button>
+    </header>
+    <nav id="tabs" role="tablist" aria-label="What to make"></nav>
+    <div id="bar"></div>
+    <div id="panel"></div>
+    <div id="go">
+      <p id="note" role="status"></p>
+      <button id="make" type="button"></button>
+    </div>
+  </section>
+
+  <section id="library" aria-label="Your library">
+    <div class="row">
+      <h2>Library</h2>
+      <input id="search" type="search" placeholder="Search" aria-label="Search your library">
+      <select id="kind" aria-label="Show"></select>
+      <select id="space" aria-label="Workspace"></select>
+      <button id="stars" class="pill" type="button" aria-pressed="false">Favorites</button>
+    </div>
+    <div id="items"></div>
+  </section>
+</main>
+
+<footer id="player" hidden>
+  <button id="play" type="button" aria-label="Play"></button>
+  <div class="what"><strong id="p-title"></strong><span id="p-take"></span></div>
+  <canvas id="wave" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0"></canvas>
+  <span id="time"></span>
+  <label class="vol">Volume <input id="volume" type="range" min="0" max="1" step="0.02" value="1"></label>
+  <audio id="audio" preload="metadata"></audio>
+</footer>
+
+<div id="pop" popover></div>
+<dialog id="dialog"><form method="dialog" id="dialog-form"></form></dialog>
+<script src="/app.js"></script>
+</body>
+</html>

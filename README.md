@@ -43,6 +43,28 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 
 ---
 
+## Hyphenated Music Studio
+
+A separate program that makes songs, speech, sounds, pictures and short clips on your own computer. After each engine is installed once, it works offline.
+
+![Hyphenated Music Studio](docs/music-studio.png)
+
+**Windows:** run `Hyphenated-Music-Studio-Setup.exe`. It's built by the *Studio installer* workflow in this repository's Actions tab. From a copy of this repository, open `Hyphenated Music Studio.bat` instead. **Linux:** run `./music-studio.sh`.
+
+Each tab asks to install its engine the first time. These sizes and graphics card figures are estimates:
+
+| Tab | Disk space | NVIDIA graphics card memory |
+|---|---|---|
+| Songs | 31 GB | 12 GB |
+| Speech (English) | 11 GB | 4 GB |
+| Sounds | 18 GB | 12 GB |
+| Visuals, image | 41 GB | 16 GB |
+| Visuals, video | 43 GB | 24 GB |
+
+What the models can't do: copy a real voice or listen to your audio (Songs), or use lip sync, an end frame or reference pictures (Video). "Exclude styles" removes words from your request; the song model can still add a sound by itself. Leaving the lyrics empty asks for an instrumental, but it may still sing.
+
+Songs are saved in `Music/Hyphenated Music Studio`. Licenses for the included open source parts are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
+
 ## Install and start
 
 ### Windows

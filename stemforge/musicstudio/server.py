@@ -1,0 +1,381 @@
+"""The local server behind Hyphenated Music Studio. Only this computer can reach it, and it loads nothing from the
+internet. One worker makes songs and finishes takes in order, because each uses most of the machine."""
+
+from __future__ import annotations
+
+import os
+import queue
+import secrets
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import soundfile as sf
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
+
+from . import NAME, VERSION, create, engine
+from .library import ACTIVE, SHELVES, Library, safe_name
+
+WEB = Path(__file__).with_name("web")
+ASSETS = engine.ROOT / "assets"
+
+
+class Edit(BaseModel):
+    title: str | None = Field(None, min_length=1, max_length=120)
+    starred: bool | None = None
+    workspace: str | None = Field(None, max_length=60)
+
+
+class Saved(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    text: str = Field("", max_length=8000)
+
+
+class FinishRequest(BaseModel):
+    split: bool = True
+    midi: bool = True
+    master: bool = True
+    strength: int = Field(40, ge=0, le=100)
+
+
+AUDIO_IN = {".wav", ".flac", ".mp3", ".aif", ".aiff", ".ogg", ".m4a", ".webm", ".opus", ".aac"}
+IMAGE_IN = {".png", ".jpg", ".jpeg", ".webp"}
+MAX_UPLOAD = 1_000_000_000
+MEDIA = {".wav": "audio/wav", ".png": "image/png", ".mp4": "video/mp4"}
+
+
+def ffmpeg(*args: str) -> None:
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        raise RuntimeError("This needs FFmpeg, which isn't installed.")
+    r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", *args], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError("FFmpeg couldn't do this: " + (r.stderr.strip().splitlines() or ["unknown error"])[-1][:200])
+
+
+class Worker:
+    def __init__(self, lib: Library):
+        self.lib, self.jobs = lib, queue.Queue()
+        self.cancel: dict[str, threading.Event] = {}
+        self.now: dict | None = None
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def add_item(self, item: dict, request: dict) -> None:
+        self.cancel[item["id"]] = threading.Event()
+        self.jobs.put(("make", item["id"], None, request))
+
+    def add_finish(self, song_id: str, n: int, opts: FinishRequest) -> None:
+        self.jobs.put(("finish", song_id, n, opts))
+
+    def _loop(self):
+        while True:
+            kind, song_id, n, opts = self.jobs.get()
+            self.now = dict(kind=kind, song=song_id, take=n or 1, stage="Starting", progress=0.0, started=time.time())
+            try:
+                self._make(song_id, opts) if kind == "make" else self._finish(song_id, n, opts)
+            except KeyError:
+                pass                                     # deleted while it waited
+            except Exception as e:
+                print(f"{kind} failed: {e}")
+            finally:
+                self.now = None
+                self.cancel.pop(song_id, None) if kind == "make" else None
+
+    def _event(self, e: dict):
+        if self.now is None:
+            return
+        if e.get("stage") and (e["stage"], e.get("take", 1)) != (self.now["stage"], self.now["take"]):
+            self.now["started"] = time.time()
+        self.now.update({k: e[k] for k in ("stage", "take", "progress", "device") if k in e})
+
+    def path(self, ref: str, kinds: tuple) -> Path:
+        """The file behind "id/take", if it's one of `kinds`."""
+        i, _, n = ref.partition("/")
+        item = self.lib.get(i)
+        if item["kind"] not in kinds or not n.isdigit():
+            raise KeyError(ref)
+        return self.lib.dir(i) / self.lib.take(item, int(n))["file"]
+
+    def _after(self, item: dict, n: int):
+        """Music under a voice, or a soundtrack on a clip."""
+        s = item["settings"]
+        if not s.get("music") or item["kind"] not in ("speech", "video"):
+            return
+        self._event(dict(stage="Adding music", take=n, progress=0.95))
+        d, music = self.lib.dir(item["id"]), self.path(s["music"], ("song", "audio", "sound"))
+        if item["kind"] == "speech":
+            src, tmp = d / f"take_{n}.wav", d / "mix.wav"
+            secs = sf.info(str(src)).duration + 1.5
+            level = 0.02 + 0.5 * (s["music_level"] / 100) ** 1.5
+            ffmpeg("-i", str(src), "-stream_loop", "-1", "-i", str(music), "-filter_complex",
+                   f"[0:a]aresample=48000,aformat=channel_layouts=stereo,apad=pad_dur=1.5[v];[1:a]aresample=48000,"
+                   f"aformat=channel_layouts=stereo,volume={level:.3f},afade=t=in:d=0.6,"
+                   f"afade=t=out:st={max(0, secs - 1.5):.2f}:d=1.5[m];[v][m]amix=inputs=2:duration=first:normalize=0,"
+                   "alimiter=limit=0.95:level=disabled", "-t", f"{secs:.2f}", "-c:a", "pcm_s24le", str(tmp))
+        else:
+            src, tmp = d / f"take_{n}.mp4", d / "mix.mp4"
+            ffmpeg("-i", str(src), "-ss", str(s["music_from"]), "-i", str(music), "-map", "0:v", "-map", "1:a", "-c:v",
+                   "copy", "-c:a", "aac", "-b:a", "256k", "-t", str(s["seconds"]), "-movflags", "+faststart", str(tmp))
+        os.replace(tmp, src)
+
+    def _make(self, song_id: str, request: dict):
+        flag = self.cancel[song_id]
+        song = self.lib.get(song_id)
+        if flag.is_set():
+            return self._end(song_id, "stopped", "Stopped before it started.")
+        self.lib.update(song_id, lambda s: s.update(status="working"))
+
+        def event(e):
+            if "done" in e:
+                n = int(e["done"])
+                try:
+                    self._after(song, n)
+                except (RuntimeError, KeyError) as err:
+                    reason = "that song was deleted" if isinstance(err, KeyError) else str(err)
+                    self.lib.update(song_id, lambda s: s.update(note=f"Made without the music: {reason}"))
+                self.lib.add_take(song_id, n, int(e["seed"]))
+            else:
+                self._event(e)
+        try:
+            engine.generate(song["kind"], request, self.lib.dir(song_id), event, flag)
+        except engine.Stopped:
+            return self._end(song_id, "stopped", "You stopped this.")
+        except Exception as e:
+            return self._end(song_id, "failed", str(e))
+        if not self.lib.get(song_id)["takes"]:
+            return self._end(song_id, "failed", "The engine finished without making anything.")
+        self._end(song_id, "done", "")
+
+    def _end(self, song_id, status, message):
+        self.lib.update(song_id, lambda s: s.update(status="done" if s["takes"] else status,
+                                                       message=message or s.pop("note", "")))
+
+    def _finish(self, song_id: str, n: int, opts: FinishRequest):
+        from ..ingest import safe_name as stem_name
+        from ..pipeline import JobOptions, run_job
+        d = self.lib.dir(song_id)
+        song = self.lib.get(song_id)
+
+        def put(**kw):
+            self.lib.update(song_id, lambda s: self.lib.take(s, n).update(finish=kw))
+        put(status="working")
+        try:
+            with tempfile.TemporaryDirectory(prefix="hyph_finish_") as tmp:
+                src = Path(tmp) / f"{stem_name(safe_name(song['title']))}.wav"
+                shutil.copy(d / self.lib.take(song, n)["file"], src)
+                job = run_job([src], d / "finished", JobOptions(
+                    strength=opts.strength / 100, split_mixes=opts.split, make_midi=opts.midi, master=opts.master,
+                    stem_overrides={src.stem: "full mix"}),
+                    progress=lambda f, msg: self._event(dict(stage=msg, take=n, progress=round(f, 3))))
+            masters = sorted((job.job_dir / "mastered").glob("*"))
+            rel = lambda p: p.relative_to(d).as_posix()
+            put(status="done", zip=rel(job.stems_zip), everything=rel(job.zip_path),
+                master=rel(masters[0]) if masters else None,
+                tracks=[r.name for r in job.stems], split=len(job.stems) > 1)
+        except Exception as e:
+            put(status="failed", message=str(e))
+
+
+def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
+    lib = lib or Library()
+    worker, installer = Worker(lib), engine.Installer()
+    app = FastAPI(title=NAME, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.worker = worker
+
+    @app.middleware("http")
+    async def only_this_page(request: Request, call_next):
+        """A website you visit must not be able to use the studio: refuse other host names and other origins."""
+        host = request.headers.get("host", "")
+        if host.rsplit(":", 1)[0] not in ("127.0.0.1", "localhost"):
+            return JSONResponse({"detail": "This program only answers on this computer."}, 403)
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD") and origin and origin != f"http://{host}":
+            return JSONResponse({"detail": "Request from another site refused."}, 403)
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+    @app.exception_handler(KeyError)
+    async def missing(_, __):
+        return JSONResponse({"detail": "That isn't in your library any more."}, 404)
+
+    @app.get("/api/state")
+    def state(rev: int = 0):
+        from ..separate import available_backend
+        now = lib.rev                                    # read before the songs: a change in between is sent again
+        return dict(name=NAME, version=VERSION, setup=installer.state(), now=worker.now, rev=now,
+                    items=lib.all() if rev != now else None, shelf=lib.shelf(),
+                    folder=str(lib.root), can_split=bool(available_backend()), ffmpeg=bool(shutil.which("ffmpeg")),
+                    keys=create.KEYS)
+
+    @app.post("/api/create/{kind}")
+    async def make(kind: str, request: Request):
+        if kind not in create.KINDS:
+            raise HTTPException(404, "Unknown kind.")
+        if not engine.installed(kind):
+            raise HTTPException(409, f"Install the {engine.ENGINES[kind].label.lower()} engine first.")
+        try:
+            page = create.KINDS[kind].model_validate(await request.json())
+            ask = page.request()
+            if getattr(page, "start", ""):
+                ask["start"] = str(worker.path(page.start, ("image",)))
+            if getattr(page, "music", ""):
+                worker.path(page.music, ("song", "audio", "sound"))
+        except ValidationError as e:
+            raise HTTPException(422, " ".join(f"{x['loc'][0]}: {x['msg'].removeprefix('Value error, ')}." for x in e.errors()))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        settings = page.model_dump(exclude={"title", "workspace"})
+        settings["seed"] = ask["plan"][0]["seed"]
+        item = lib.new(kind, page.name(), page.about(), settings, page.workspace)
+        worker.add_item(item, ask)
+        return item
+
+    @app.post("/api/import")
+    async def import_(request: Request, name: str, workspace: str = ""):
+        """Your own audio (upload or recording) or picture, added to the library."""
+        ext = Path(name).suffix.lower()
+        kind = "audio" if ext in AUDIO_IN else "image" if ext in IMAGE_IN else ""
+        if not kind:
+            raise HTTPException(415, "That file type isn't supported. Use WAV, FLAC, MP3, AIFF, OGG, M4A, PNG, JPG or WebP.")
+        fd, tmp = tempfile.mkstemp(suffix=ext)
+        try:
+            size = 0
+            with os.fdopen(fd, "wb") as f:
+                async for block in request.stream():
+                    size += len(block)
+                    if size > MAX_UPLOAD:
+                        raise HTTPException(413, "That file is too big (over 1 GB).")
+                    f.write(block)
+            return await run_in_threadpool(_import, kind, Path(name).stem[:120] or "Untitled", workspace[:60], Path(tmp))
+        finally:
+            Path(tmp).unlink(missing_ok=True)
+
+    def _import(kind, title, workspace, src: Path):
+        item = lib.new(kind, title, "Your own recording" if kind == "audio" else "Your own picture", {}, workspace, "done")
+        d = lib.dir(item["id"])
+        try:
+            if kind == "audio":
+                ffmpeg("-i", str(src), "-vn", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s24le", str(d / "take_1.wav"))
+            else:
+                from PIL import Image, ImageOps
+                ImageOps.exif_transpose(Image.open(src)).convert("RGB").save(d / "take_1.png")
+            return lib.add_take(item["id"], 1, None)
+        except Exception as e:
+            lib.delete(item["id"])
+            raise HTTPException(422, str(e) if isinstance(e, RuntimeError) else "That file couldn't be read.")
+
+    @app.post("/api/shelf/{shelf}")
+    def keep(shelf: str, r: Saved):
+        if shelf not in SHELVES:
+            raise HTTPException(404, "Unknown list.")
+        entry = dict(id=secrets.token_hex(6), title=" ".join(r.title.split()), text=r.text, saved=time.time())
+
+        def add(d):
+            if shelf == "workspaces" and any(x["title"].lower() == entry["title"].lower() for x in d[shelf]):
+                raise HTTPException(409, "There's already a workspace with that name.")
+            d[shelf].insert(0, entry)
+        lib.change_shelf(add)
+        return entry
+
+    @app.delete("/api/shelf/{shelf}/{entry}")
+    def drop(shelf: str, entry: str):
+        if shelf not in SHELVES:
+            raise HTTPException(404, "Unknown list.")
+        lib.change_shelf(lambda d: d.update({shelf: [x for x in d[shelf] if x["id"] != entry]}))
+        return {}
+
+    @app.patch("/api/items/{song_id}")
+    def edit(song_id: str, e: Edit):
+        return lib.update(song_id, lambda s: s.update(e.model_dump(exclude_none=True)))
+
+    @app.post("/api/items/{song_id}/stop")
+    def stop(song_id: str):
+        flag = worker.cancel.get(song_id)
+        if flag:
+            flag.set()
+        return lib.get(song_id)
+
+    @app.delete("/api/items/{song_id}")
+    def delete(song_id: str):
+        s = lib.get(song_id)
+        if s["status"] in ACTIVE or any((t.get("finish") or {}).get("status") in ACTIVE for t in s["takes"]):
+            raise HTTPException(409, "This is still being worked on. Stop it or let it finish first.")
+        lib.delete(song_id)
+        return {}
+
+    @app.post("/api/items/{song_id}/takes/{n}/finish")
+    def finish(song_id: str, n: int, r: FinishRequest):
+        def queue_it(s):
+            t = lib.take(s, n)
+            if s["kind"] not in ("song", "audio"):
+                raise HTTPException(409, "Only songs and your own audio can be finished.")
+            if (t.get("finish") or {}).get("status") in ACTIVE:
+                raise HTTPException(409, "This take is already being finished.")
+            t["finish"] = dict(status="queued")
+        s = lib.update(song_id, queue_it)
+        worker.add_finish(song_id, n, r)
+        return s
+
+    @app.get("/api/items/{song_id}/takes/{n}/file")
+    def file(song_id: str, n: int):
+        p = lib.dir(song_id) / lib.take(lib.get(song_id), n)["file"]
+        return FileResponse(p, media_type=MEDIA[p.suffix])
+
+    @app.get("/api/items/{song_id}/takes/{n}/download/{kind}")
+    def download(song_id: str, n: int, kind: str):
+        song = lib.get(song_id)
+        t, d = lib.take(song, n), lib.dir(song_id)
+        name = f"{safe_name(song['title'])} (take {n})"
+        if kind == Path(t["file"]).suffix[1:]:
+            return FileResponse(d / t["file"], filename=f"{name}.{kind}")
+        if kind == "mp3" and t["file"].endswith(".wav"):
+            fd, tmp = tempfile.mkstemp(suffix=".mp3")
+            os.close(fd)
+            try:
+                ffmpeg("-i", str(d / t["file"]), "-c:a", "libmp3lame", "-b:a", "320k", "-metadata",
+                       f"title={song['title']}", tmp)
+            except RuntimeError as e:
+                os.unlink(tmp)
+                raise HTTPException(409, str(e))
+            return FileResponse(tmp, filename=f"{name}.mp3", background=BackgroundTask(os.unlink, tmp))
+        f = t.get("finish") or {}
+        if kind in ("zip", "everything", "master") and f.get(kind):
+            p = d / f[kind]
+            label = {"zip": "tracks and MIDI", "everything": "everything", "master": "master"}[kind]
+            return FileResponse(p, filename=f"{name} {label}{p.suffix}")
+        raise HTTPException(404, "That file isn't there.")
+
+    @app.post("/api/engine/{key}/install")
+    def install(key: str):
+        if key not in engine.ENGINES:
+            raise HTTPException(404, "Unknown engine.")
+        if installer.running:
+            raise HTTPException(409, "Another engine is being installed. Start this one when it's done.")
+        installer.start(key)
+        return installer.state()
+
+    @app.post("/api/quit")
+    def quit_():
+        for flag in list(worker.cancel.values()):
+            flag.set()
+        if on_quit:
+            threading.Timer(0.8, on_quit).start()
+        return {}
+
+    @app.get("/api/licenses")
+    def licenses():
+        return {"text": (engine.ROOT / "THIRD-PARTY-LICENSES.md").read_text(encoding="utf-8")}
+
+    app.mount("/assets", StaticFiles(directory=ASSETS))
+    app.mount("/", StaticFiles(directory=WEB, html=True))
+    return app
