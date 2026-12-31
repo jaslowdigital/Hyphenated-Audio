@@ -779,8 +779,8 @@ async function poll() {
   try {
     const d = await api("state?rev=" + (S.rev || 0)); if (!d.items) d.items = S.items; const fresh = d.rev !== S.rev, had = JSON.stringify([S.now?.song, S.setup?.installing]); S = d; if (fresh && cur) { const now = S.items.find(x => x.id === cur.s.id); if (!now || now.trashed) unload(); else { cur.s = now; drawPlayer(); } }
     if (first) { await loadSettings(); first = false; draw(); } else { drawSetup(); if (had !== JSON.stringify([S.now?.song, S.setup.installing])) drawBar(); }
-    helped(); fresh ? drawItems() : drawProgress(); if (fresh) watching?.(); if ($("note").textContent.startsWith("Lost")) note("");
-  } catch (e) { if (e instanceof TypeError && !/fetch|network/i.test(e.message)) console.error(e); note("Lost contact with the program. Start it again from the desktop icon.", true); }
+    helped(); fresh ? drawItems() : drawProgress(); if (fresh) watching?.(); if (/^The studio (isn|can)/.test($("note").textContent)) note("");
+  } catch (e) { if (e instanceof TypeError && !/fetch|network/i.test(e.message)) console.error(e); note(S.hosted ? "The studio can't be reached right now. This page keeps trying." : "The studio isn't running anymore. Open it again with its desktop icon, and leave its black window open while you work. Your finished songs are safe.", true); }
   clearTimeout(timer); timer = setTimeout(poll, S.now || S.setup?.installing ? 1000 : 3000);
 }
 poll();
