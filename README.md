@@ -63,7 +63,7 @@ Each tab asks to install its engine the first time. These sizes and graphics car
 
 | Tab | Disk space | NVIDIA graphics card memory |
 |---|---|---|
-| Songs, Fast, and Remake | 28 GB | 12 GB |
+| Songs, Fast, and Remake | 28 GB | 8 GB (quicker with 16 GB or more) |
 | Songs, Composer | 17 GB | 16 GB |
 | Songs, Classic | 31 GB | 12 GB |
 | Voices: your own voice, and writing down recordings | 12 GB | 8 GB |

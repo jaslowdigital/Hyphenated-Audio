@@ -51,14 +51,16 @@ def main(req):
                                    understand_music)
 
     name, _ = device(torch)
-    small = name == "cuda" and torch.cuda.get_device_properties(0).total_memory < 20e9
+    room = torch.cuda.get_device_properties(0).total_memory if name == "cuda" else float("inf")
+    # the song model takes about 4.5 GB and the planner 3.5 GB: under 13 GB, only the one that's working is on the card
+    small, tight = room < 20e9, room < 13e9
     task = req["task"]
 
     def dit():
         from acestep.handler import AceStepHandler
         h = AceStepHandler()
         status, ok = h.initialize_service(project_root=str(Path(req["out_dir"])), config_path=req.get("model", TURBO),
-                                          device=name, offload_to_cpu=small)
+                                          device=name, offload_to_cpu=small, offload_dit_to_cpu=tight)
         if not ok:
             raise RuntimeError(status)
         return h

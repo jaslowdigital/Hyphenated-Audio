@@ -8,7 +8,7 @@ You can do both, with two different addresses, such as `music.` and `studio.` yo
 
 ## What you need
 
-- **A Linux server with an NVIDIA graphics card.** The models run on that server, so it needs the card: 12 GB of memory for Fast songs, 16 GB for Composer, 24 GB for video. A normal web host or small VPS can't make songs. This can be a rented GPU server, or a PC of your own that stays on.
+- **A Linux server with an NVIDIA graphics card.** The models run on that server, so it needs the card: 8 GB of memory for Fast songs, 16 GB for Composer, 24 GB for video. A normal web host or small VPS can't make songs. This can be a rented GPU server, or a PC of your own that stays on.
 - **Disk space:** about 60 GB for Fast songs and Voices, or 200 GB and more for every engine.
 - **A domain**, with an `A` record pointing to the server's address.
 - **Ports 80 and 443 open** to the internet. Nothing else needs to be.

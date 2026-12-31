@@ -68,7 +68,7 @@ YUE_TERMS = ("This model is YuE2. Its makers let individual musicians and creato
 
 ENGINES = {e.key: e for e in [
     # nano-vllm, gradio and the training tools it lists aren't needed here
-    Engine("ace", "Fast songs and remakes", 28, 12, "3.11", _TORCH27,
+    Engine("ace", "Fast songs and remakes", 28, 8, "3.11", _TORCH27,
            ["numpy", "scipy", "soundfile", "transformers==4.57.1", "diffusers==0.37.1", "accelerate==1.12.0", "loguru",
             "einops==0.8.1", "pyyaml", "toml", "tqdm", "diskcache", "peft==0.18.0", "vector-quantize-pytorch==1.27.15",
             "pytorch-wavelets==1.3.0", "pywavelets", "setuptools<72", "huggingface-hub"],

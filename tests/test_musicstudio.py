@@ -480,6 +480,23 @@ ACE = {"torch.py": TORCH, "acestep/__init__.py": "", "acestep/handler.py": """
 """}
 
 
+@pytest.mark.parametrize("gb, small, tight", [(8, True, True), (12, True, True), (16, True, False), (24, False, False)])
+def test_fast_engine_shares_a_small_card(tmp_path, gb, small, tight):
+    card = f"""
+        bfloat16 = "f"
+        class cuda:
+            is_available = is_bf16_supported = staticmethod(lambda: True)
+            empty_cache = staticmethod(lambda: None)
+            get_device_properties = staticmethod(lambda i: type("P", (), dict(total_memory={gb} * 1024**3)))
+    """
+    lib = ACE | {"torch.py": card}
+    lib["acestep/handler.py"] = lib["acestep/handler.py"].replace(
+        "**k): return", f"**k): assert (k['offload_to_cpu'], k['offload_dit_to_cpu']) == ({small}, {tight}); return")
+    lib["acestep/llm_inference.py"] = lib["acestep/llm_inference.py"].replace(
+        "**k): return", f"**k): assert k['offload_to_cpu'] == {small}; return")
+    play_runner(tmp_path, "ace", create.Song(**{**SONG, "model": "ace", "versions": 1}).request(), lib)
+
+
 def test_fast_runner(tmp_path):
     import numpy as np
     sf.write(tmp_path / "src.wav", np.full((9600, 2), 0.8), 48000)
