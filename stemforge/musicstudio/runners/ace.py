@@ -31,6 +31,8 @@ def params_for(req, take):
     if task == "lego":
         p.update(repainting_start=0.0, repainting_end=-1,
                  instruction=f"Generate the {req['instruments'][0].upper()} track based on the audio context:")
+    if task == "extract":
+        p["instruction"] = f"Extract the {take['track'].upper()} track from the audio:"
     if task == "complete":
         p["instruction"] = f"Complete the input track with {' | '.join(x.upper() for x in req['instruments'])}:"
     return p
@@ -42,6 +44,9 @@ def blend(new, old):
     n = max(new.shape[1], old.shape[1])
     y = sum(np.pad(x, ((0, 0), (0, n - x.shape[1]))) for x in (new, old))
     return y * min(1.0, 0.97 / max(float(np.abs(y).max()), 1e-9))
+
+
+kept = {}          # the loaded models, for the next song
 
 
 def main(req):
@@ -56,25 +61,41 @@ def main(req):
     small, tight = room < 20e9, room < 13e9
     task = req["task"]
 
+    def forget(*names):
+        for n in names:
+            kept.pop(n, None)
+        if name == "cuda":
+            import gc
+            gc.collect()
+            torch.cuda.empty_cache()
+
     def dit():
         from acestep.handler import AceStepHandler
+        wanted = req.get("model", TURBO)
+        if kept.get("dit", ("",))[0] == wanted:
+            return kept["dit"][1]
+        forget("dit")
         h = AceStepHandler()
-        status, ok = h.initialize_service(project_root=str(Path(req["out_dir"])), config_path=req.get("model", TURBO),
+        status, ok = h.initialize_service(project_root=str(Path(req["out_dir"])), config_path=wanted,
                                           device=name, offload_to_cpu=small, offload_dit_to_cpu=tight)
         if not ok:
             raise RuntimeError(status)
+        kept["dit"] = (wanted, h)
         return h
 
     def lm():
         from acestep.llm_inference import LLMHandler
+        if "lm" in kept:
+            return kept["lm"]
         h = LLMHandler()
         status, ok = h.initialize(checkpoint_dir=req["models"], lm_model_path=LM, backend="pt", device=name,
                                   offload_to_cpu=small)
         if not ok:
             raise RuntimeError(status)
+        kept["lm"] = h
         return h
 
-    say(stage="Loading the model", progress=0)
+    say(stage="Loading the model" if not kept else "Starting", progress=0)
     if task in ("write", "listen"):
         if task == "write":
             writer = lm()
@@ -91,8 +112,8 @@ def main(req):
             if not codes.startswith("<|audio_code_"):
                 raise RuntimeError("The song couldn't be read. " + codes.splitlines()[0].lstrip("❌ "))
             del ears
-            if name == "cuda":
-                torch.cuda.empty_cache()
+            if not tight:                               # when it's tight, it has left the card by itself
+                forget("dit")
             say(stage="Writing down the words", progress=0.5)
             r = understand_music(lm(), codes)
         if not r.success:
@@ -122,4 +143,4 @@ def main(req):
 
 
 if __name__ == "__main__":
-    run(main)
+    run(main, stay=True)

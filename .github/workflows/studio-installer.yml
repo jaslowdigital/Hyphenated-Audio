@@ -112,6 +112,25 @@ jobs:
             $env:LOG = "$env:RUNNER_TEMP\$time while open.log"
             Start-Process cmd -Wait -WorkingDirectory $from -ArgumentList '/s /c ""INSTALL HYPHENATED MUSIC STUDIO.bat" < nul > "%LOG%" 2>&1"'
             if (-not (Select-String -Path $env:LOG -Pattern "Studio is open" -Quiet)) { Get-Content $env:LOG; throw "it installed over the open program" }
+            if ($time -eq "first install") {
+              # things a person has by the time they update: an engine, saved settings and styles
+              $app = "$env:LOCALAPPDATA\Programs\Hyphenated Music Studio"
+              New-Item -ItemType Directory -Force "$app\engines\studio-ace\.venv\Scripts", "$app\engines\studio-ace\models" | Out-Null
+              "not really python" | Set-Content "$app\engines\studio-ace\.venv\Scripts\python.exe"
+              "a big download" | Set-Content "$app\engines\studio-ace\models\model.safetensors"
+              & "$app\.venv\Scripts\python.exe" -c "import json,sys; sys.path.insert(0, sys.argv[1]); from stemforge.musicstudio.engine import ENGINES as E; e = E['ace']; (e.dir / 'ready.json').write_text(json.dumps(e.wants()))" $app
+              $body = '{"drafts":{"song":{"title":"Kept title"}},"view":{"tab":"Songs"}}'
+              Invoke-RestMethod http://127.0.0.1:7870/api/settings -Method Put -ContentType application/json -Body $body | Out-Null
+              '{"styles":[{"name":"My style","text":"soul"}]}' | Set-Content "$env:HYPHENATED_SONGS\shelf.json" -Encoding ascii
+            } else {
+              $title = (Invoke-RestMethod http://127.0.0.1:7870/api/settings).drafts.song.title
+              Write-Host "settings after the update: '$title'"
+              if ($title -ne "Kept title") { throw "the update lost the settings" }
+              if ((Get-Content "$env:HYPHENATED_SONGS\shelf.json" -Raw) -notmatch "My style") { throw "the update lost the saved styles" }
+              $e = (Invoke-RestMethod http://127.0.0.1:7870/api/state).setup.engines.ace
+              if (-not $e.installed -or $e.outdated) { throw "the update lost the engine" }
+              if ((Get-Content "$app\engines\studio-ace\models\model.safetensors") -ne "a big download") { throw "the update touched the engine's model" }
+            }
             Invoke-RestMethod http://127.0.0.1:7870/api/quit -Method Post | Out-Null
             Start-Sleep 8
           }

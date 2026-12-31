@@ -14,9 +14,12 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .progress import Progress, plan
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINES_ROOT = Path(os.environ.get("HYPHENATED_ENGINES", ROOT / "engines"))
@@ -55,6 +58,22 @@ class Engine:
     @property
     def model_dir(self) -> Path:
         return self.dir / "models"
+
+    def wants(self) -> dict:
+        """What this version of the program needs. Kept in READY, to see later which parts of an engine changed."""
+        return dict(packages=[self.python, *self.torch, *self.packages, *self.no_deps],
+                    models={k: [v[0], v[1], v[2]] for k, v in self.models.items()})
+
+    def has(self) -> dict:
+        """What's installed, or {}."""
+        try:
+            d = json.loads((self.dir / READY).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if "models" in d and "packages" in d:
+            return d
+        # written before 1.1, with only the models' versions. The packages haven't changed since
+        return self.wants() if d == {k: v[1] for k, v in self.models.items()} else dict(packages=self.wants()["packages"], models={})
 
 
 _TORCH27 = ["torch==2.7.1", "torchaudio==2.7.1", "torchvision==0.22.1"]
@@ -140,6 +159,10 @@ def installed(key: str) -> bool:
     return python(key).is_file() and (ENGINES[key].dir / READY).is_file()
 
 
+def outdated(key: str) -> bool:
+    return installed(key) and ENGINES[key].has() != ENGINES[key].wants()
+
+
 def _spawn(cmd: list, **kw) -> subprocess.Popen:
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", **kw.pop("env", {})}
     return subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -157,28 +180,90 @@ def stop(proc: subprocess.Popen) -> None:
             proc.wait()
 
 
+KEEP = 10 * 60                  # seconds a finished engine stays loaded, waiting for the next request
+
+
+class _Running:
+    """An engine's process, with the lines it prints."""
+
+    def __init__(self, key: str, req: Path):
+        self.key, self.lines = key, queue.Queue()
+        self.proc = _spawn([python(key), RUNNERS / f"{key}.py", req], stdin=subprocess.PIPE)   # it exits when this pipe closes
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self):
+        for line in self.proc.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def ask(self, req: Path) -> bool:
+        try:
+            self.proc.stdin.write(f"{req}\n")
+            self.proc.stdin.flush()
+            return self.proc.poll() is None
+        except OSError:
+            return False
+
+    def end(self):
+        stop(self.proc)
+        try:
+            self.proc.stdin.close()
+        except OSError:
+            pass
+
+
+_kept: list[_Running] = []       # at most one: two would compete for the graphics card
+_lock = threading.Lock()
+_timer: threading.Timer | None = None
+
+
+def _take(key: str) -> _Running | None:
+    """The engine that's still loaded, if it's this one. Any other is closed to make room."""
+    global _timer
+    with _lock:
+        if _timer:
+            _timer.cancel()
+            _timer = None
+        r = _kept.pop() if _kept else None
+    if r and (r.key != key or r.proc.poll() is not None):
+        r.end()
+        r = None
+    return r
+
+
+def release() -> None:
+    """Frees the graphics card now."""
+    _take("")
+
+
+def _keep(r: _Running) -> None:
+    global _timer
+    with _lock:
+        _kept.append(r)
+        _timer = threading.Timer(KEEP, release)
+        _timer.daemon = True
+        _timer.start()
+
+
 def generate(key: str, request: dict, out_dir: Path, on_event, cancelled: threading.Event) -> None:
     """Make every take in `request`. on_event gets {"stage", "take", "progress"}, {"done": n, "seed": s} and, for
     writing help, {"text": {...}}."""
     req = out_dir / "request.json"
     req.write_text(json.dumps({**request, "out_dir": str(out_dir), "models": str(ENGINES[key].model_dir)}, ensure_ascii=False),
                    encoding="utf-8")
-    proc = _spawn([python(key), RUNNERS / f"{key}.py", req], stdin=subprocess.PIPE)   # it exits when this pipe closes
+    running = _take(key)
+    if not (running and running.ask(req)):
+        if running:
+            running.end()
+        running = _Running(key, req)
     log: deque[str] = deque(maxlen=400)
-    lines: queue.Queue = queue.Queue()
-
-    def pump():
-        for line in proc.stdout:
-            lines.put(line)
-        lines.put(None)
-    threading.Thread(target=pump, daemon=True).start()
-    error = None
+    error, code, idle = None, 0, False
     try:
         while True:
             if cancelled.is_set():
                 raise Stopped
             try:
-                line = lines.get(timeout=0.3)
+                line = running.lines.get(timeout=0.3)
             except queue.Empty:
                 continue
             if line is None:
@@ -193,11 +278,18 @@ def generate(key: str, request: dict, out_dir: Path, on_event, cancelled: thread
                 log.append(line.rstrip())
             elif "error" in event:
                 error = event["error"]
+            elif event.get("idle"):
+                idle = True
+                break
             else:
                 on_event(event)
-        code = proc.wait()
+        if not idle:
+            code = running.proc.wait()
     finally:
-        stop(proc)
+        if idle:
+            _keep(running)
+        else:
+            running.end()
         req.unlink(missing_ok=True)
         (out_dir / "engine.log").write_text("\n".join(log), encoding="utf-8")
     if error or code:
@@ -205,43 +297,151 @@ def generate(key: str, request: dict, out_dir: Path, on_event, cancelled: thread
                                    "in this item's folder.")
 
 
+def follow(cmd: list, on_event, cancelled: threading.Event) -> dict:
+    """Run a helper that prints JSON lines like an engine does, until it ends. Returns its last line without a stage."""
+    proc, lines, log, last = _spawn(cmd, cwd=ROOT), queue.Queue(), deque(maxlen=60), {}
+
+    def pump():
+        for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)
+    threading.Thread(target=pump, daemon=True).start()
+    try:
+        while True:
+            if cancelled.is_set():
+                raise Stopped
+            try:
+                line = lines.get(timeout=0.3)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            try:
+                e = json.loads(line) if line.startswith("{") else None
+            except ValueError:
+                e = None
+            if not isinstance(e, dict):
+                log.append(line.rstrip())
+            elif "stage" in e:
+                on_event(e)
+            else:
+                last = e
+        code = proc.wait()
+    finally:
+        stop(proc)
+    if code or "error" in last:
+        print("\n".join(log))
+        raise EngineError(last.get("error") or f"This stopped unexpectedly (code {code}). {log[-1] if log else ''}")
+    return last
+
+
 class Installer:
-    """Runs the installer for one engine at a time and keeps its latest output for the interface."""
+    """Installs the engines you picked, one after another, and knows how far it is."""
 
     def __init__(self):
         self.proc: subprocess.Popen | None = None
         self.key = ""
+        self.waiting: list[str] = []
+        self.failed: dict[str, list[str]] = {}         # engine -> the last messages
+        self.times: dict[str, list[float]] = {}        # engine -> start, end
         self.log: deque[str] = deque(maxlen=200)
-        self.failed = ""
-        self.lock = threading.Lock()
+        self.progress: Progress | None = None
+        self.rate = 0.0
+        self.lock = threading.RLock()
 
     @property
     def running(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+        return bool(self.key)
 
     def start(self, key: str) -> bool:
+        """Now, or after the ones that were picked before it."""
         with self.lock:
-            if self.running or installed(key):
+            if key == self.key or key in self.waiting or (installed(key) and not outdated(key)):
                 return False
-            self.log.clear()
-            self.failed, self.key = "", key
-            # songs also get stem splitting, which "Finish" uses
-            first = ["torch", "separation", "splitmodel"] if key in ("ace", "yue", "song") else []
-            agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
-            self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
-                                f"studio-{key}"], cwd=ROOT)
-            threading.Thread(target=self._read, args=(self.proc, key), daemon=True).start()
+            self.failed.pop(key, None)
+            self.waiting.append(key)
+            if not self.key:
+                self._next()
             return True
 
-    def _read(self, proc, key):
+    def drop(self, key: str) -> bool:
+        """Takes one out of the line. The one that's installing carries on."""
+        with self.lock:
+            if key in self.waiting:
+                self.waiting.remove(key)
+                return True
+            return False
+
+    @staticmethod
+    def _splitting(key: str) -> bool:
+        return key in ("ace", "yue", "song") and not installed(key)       # songs also get stem splitting, which "Finish" uses
+
+    def _next(self) -> None:
+        self.key = ""
+        while self.waiting:
+            key = self.waiting.pop(0)
+            try:
+                updating = installed(key)
+                if updating:
+                    release()                          # its files can't be replaced while they're in use
+                self.log.clear()
+                first = ["torch", "separation", "splitmodel"] if self._splitting(key) else []
+                agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
+                self.progress = Progress(ENGINES[key], plan(ENGINES[key], self._splitting(key), self._there(key)), self.rate)
+                self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
+                                    f"studio-{key}"], cwd=ROOT)
+            except OSError as e:
+                self.failed[key] = [str(e)]
+                continue
+            self.key, self.times[key] = key, [time.time(), 0]
+            threading.Thread(target=self._read, args=(self.proc, key, self.progress), daemon=True).start()
+            threading.Thread(target=self._watch, args=(self.proc, self.progress), daemon=True).start()
+            return
+
+    def _watch(self, proc, progress) -> None:
+        while proc.poll() is None:
+            with self.lock:
+                progress.look()
+                self.rate = progress.rate
+            time.sleep(2)
+
+    def _read(self, proc, key, progress) -> None:
         for line in proc.stdout:
             line = line.strip()
             if line:
                 self.log.append(line[:300])
+                with self.lock:
+                    progress.line(line)
         proc.wait()
-        self.failed = "" if installed(key) else key
+        with self.lock:
+            self.times[key][1] = time.time()
+            if not installed(key) or outdated(key):
+                self.failed[key] = list(self.log)[-12:]
+                self.times.pop(key)
+            self._next()
+
+    def _there(self, key: str) -> list:
+        """The engines that are there before this one: their downloads are used again."""
+        before = [self.key, *self.waiting]
+        before = before[:before.index(key)] if key in before else before
+        return [ENGINES[k] for k in ENGINES if k != key and (k in before or installed(k))]
+
+    def _engine(self, k: str, e: Engine) -> dict:
+        have, old = installed(k), outdated(k)
+        d = dict(label=e.label, gb=e.gb, vram=e.vram, terms=e.terms, installed=have, outdated=old,
+                 status="installing" if k == self.key else "waiting" if k in self.waiting else "failed" if k in self.failed
+                 else "update" if old else "installed" if have else "none", left=0, total=0, done=0.0)
+        if k in self.times:
+            d["start"], d["end"] = self.times[k]
+        if k == self.key and self.progress:
+            p = self.progress
+            d.update(left=p.left, total=p.total, done=min(0.99, 1 - p.left / p.total) if p.total else 0.0)
+        elif not have or old:
+            split = self._splitting(k) and not any(x in ("ace", "yue", "song") for x in [self.key, *self.waiting] if x != k)
+            d["left"] = d["total"] = sum(n for _, n in plan(e, split, self._there(k)))
+        return d
 
     def state(self) -> dict:
-        return dict(installing=self.key if self.running else "", failed=self.failed, log=list(self.log)[-12:],
-                    engines={k: dict(label=e.label, gb=e.gb, vram=e.vram, terms=e.terms, installed=installed(k))
-                             for k, e in ENGINES.items()})
+        with self.lock:
+            return dict(installing=self.key, waiting=list(self.waiting), failed=dict(self.failed), log=list(self.log)[-12:],
+                        rate=self.rate, engines={k: self._engine(k, e) for k, e in ENGINES.items()})

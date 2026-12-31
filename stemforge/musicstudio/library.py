@@ -18,7 +18,8 @@ import soundfile as sf
 ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
 PEAKS = 480
 ACTIVE = ("queued", "working")
-SHELVES = ("lyrics", "styles", "voices", "characters", "workspaces")
+SHELVES = ("lyrics", "styles", "voices", "characters", "workspaces", "albums")
+GROUPS = {"workspaces": "workspace", "albums": "album"}       # playlists and albums: the list, and its field in a song
 
 
 def default_root() -> Path:
@@ -57,6 +58,9 @@ class Library:
             for t in s["takes"]:
                 if (t.get("finish") or {}).get("status") in ACTIVE:
                     t["finish"] = {"status": "failed", "message": "Stopped when the program closed."}
+                    changed = True
+                if (t.get("stems") or {}).get("status") in ACTIVE:
+                    t["stems"].update(status="failed", message="Stopped when the program closed.")
                     changed = True
             if changed:
                 self.save(s)
@@ -116,16 +120,16 @@ class Library:
                 return t
         raise KeyError(f"take {n}")
 
-    def add_take(self, song_id: str, n: int, seed: int | None) -> dict:
+    def add_take(self, song_id: str, n: int, seed: int | None, **more) -> dict:
         p = next(p for p in sorted(self.dir(song_id).glob(f"take_{n}.*")) if p.suffix in (".wav", ".png", ".mp4"))
-        t = dict(n=n, file=p.name, seed=seed)
+        t = dict(n=n, file=p.name, seed=seed, **more)
         if p.suffix == ".wav":
             t.update(seconds=round(sf.info(str(p)).duration, 2), peaks=peaks(p))
             if p.with_suffix(".abc").is_file():
                 t["score"] = True
         return self.update(song_id, lambda s: s["takes"].append(t))
 
-    # ---- things you save to use again: lyrics, styles, voices, characters, and your workspaces
+    # ---- things you save to use again: lyrics, styles, voices, characters, and your playlists ("workspaces" in the files)
 
     def shelf(self) -> dict:
         with self.lock:
@@ -144,6 +148,69 @@ class Library:
             os.replace(tmp, self.root / "shelf.json")
             self.rev += 1
             return d
+
+    def group(self, entry: str) -> tuple[str, dict]:
+        """The playlist or album with this id, and which of the two it is."""
+        d = self.shelf()
+        for shelf in GROUPS:
+            for x in d[shelf]:
+                if x["id"] == entry:
+                    return shelf, x
+        raise KeyError(entry)
+
+    def has_playlist(self, title: str) -> bool:
+        return any(x["title"] == title for x in self.shelf()["workspaces"])
+
+    def move(self, ids: list[str], title: str, field: str = "workspace") -> None:
+        with self.lock:
+            for i in ids:
+                self.update(i, lambda s: s.update({field: title}))
+
+    def rename_group(self, entry: str, title: str) -> dict:
+        with self.lock:
+            shelf, old = self.group(entry)
+            d = self.change_shelf(lambda d: [x.update(title=title) for x in d[shelf] if x["id"] == entry])
+            field = GROUPS[shelf]
+            self.move([s["id"] for s in self.all() if s.get(field) == old["title"]], title, field)
+            return next(x for x in d[shelf] if x["id"] == entry)
+
+    def delete_group(self, entry: str, to: str) -> int:
+        """Its songs go to the playlist (or album) `to`, or to none. Nothing you made is deleted."""
+        with self.lock:
+            shelf, x = self.group(entry)
+            kind, target = self.group(to) if to else (shelf, {"title": ""})
+            if kind != shelf:
+                raise KeyError(to)
+            field = GROUPS[shelf]
+            ids = [s["id"] for s in self.all() if s.get(field) == x["title"]]
+            self.move(ids, target["title"], field)
+            self.change_shelf(lambda d: d.update({shelf: [y for y in d[shelf] if y["id"] != entry]}))
+            return len(ids)
+
+    def did(self, song_id: str, what: str) -> dict:
+        """played, downloaded or shared: when it last was, and how often it was played."""
+        def change(s):
+            s[what] = time.time()
+            if what == "played":
+                s["plays"] = s.get("plays", 0) + 1
+        return self.update(song_id, change)
+
+    def settings(self) -> dict:
+        """What's filled in on the page, so it's there after an update and in any browser."""
+        try:
+            d = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_settings(self, new: dict, first: bool = False) -> None:
+        with self.lock:
+            old = self.settings()
+            one, two = (new, old) if first else (old, new)            # the second one wins
+            d = {k: {**one.get(k, {}), **two.get(k, {})} for k in ("drafts", "view")}
+            tmp = self.root / "settings.tmp"
+            tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self.root / "settings.json")
 
     def delete(self, song_id: str) -> None:
         with self.lock:

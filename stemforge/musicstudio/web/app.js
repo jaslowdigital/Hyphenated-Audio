@@ -7,12 +7,16 @@ const btn = (text, onclick, more = {}) => el("button", { type: "button", onclick
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const ago = t => { const d = (Date.now() / 1000 - t) / 86400; return d < 1 ? "Today" : d < 30 ? `${Math.floor(d)}d` : d < 365 ? `${Math.floor(d / 30)}mo` : `${Math.floor(d / 365)}y`; };
 const P = {
+  home: "M4 11l8-7 8 7v9h-6v-6h-4v6H4z", song: "M8 18V6l9-2v11M8 18a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM17 15a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0zM20 6v5M22.5 8.5h-5", clock: "M4 12a8 8 0 108-8 8 8 0 00-6 2.7L4 9M4 4v5h5M10.5 9v6l4.5-3z", tray: "M12 3v12M7 10.5l5 5 5-5M4 17v3h16v-3", people: "M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM2.5 20c0-4 2.5-6 6.5-6s6.5 2 6.5 6M16 4.5a3.5 3.5 0 010 6M18 14.5c2.5.8 3.5 2.7 3.5 5.5", lift: "M12 12V3M8 6.5L12 3l4 3.5M5 15v4M8.5 14v6M12 15v6M15.5 14v6M19 15v4", album: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 9.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z",
+  cut: "M6 9a3 3 0 100-6 3 3 0 000 6zM6 21a3 3 0 100-6 3 3 0 000 6zM8.5 8l11.5 9M8.5 16L20 7", longer: "M4 5v14M8 12h12M16 8l4 4-4 4", flip: "M8 7L3 12l5 5M16 7l5 5-5 5M3 12h18", speed: "M4 17a9 9 0 1116 0M12 15l4-5", fadein: "M4 19C12 19 12 5 20 5", fadeout: "M4 5c8 0 8 14 16 14", swap: "M4 7v10M20 7v10M8 8h8v8H8z", words: "M4 6h16M4 11h10M4 16h6M15 20l5-5M17 13l3 3", stems: "M4 9v6M8 5v14M12 8v8M16 4v16M20 9v6",
+  queue: "M4 6h16M4 11h16M4 16h8M16 14l5 3.5-5 3.5z", prev: "M6 5v14M19 5.5v13L9 12z", next: "M18 5v14M5 5.5v13L15 12z", shuffle: "M3 7h4l9 10h5M3 17h4l2.5-2.8M13.5 9.8L16 7h5M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5", repeat: "M4 11V9a3 3 0 013-3h13M17 3l3 3-3 3M20 13v2a3 3 0 01-3 3H4M7 21l-3-3 3-3", one: "M4 11V9a3 3 0 013-3h13M17 3l3 3-3 3M20 13v2a3 3 0 01-3 3H4M7 21l-3-3 3-3M11 10.5l1.5-1v5.5", talk: "M4 5h16v11h-8l-4.5 4V16H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01", share: "M13 5l8 7-8 7v-4c-5 0-8 1.5-10 5 .5-6 4-10.500 10-11z", more: "M12 5h.01M12 12h.01M12 19h.01", vol: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM15.500 9a4 4 0 010 6M18 6.500a8 8 0 010 11", mute: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5", radio: "M12 12h.01M8.500 15.500a5 5 0 010-7M15.500 8.500a5 5 0 010 7M5.500 18.500a9 9 0 010-13M18.500 5.500a9 9 0 010 13", get: "M12 4v11M8 11l4 4 4-4M4 19h16", side: "M9 6l6 6-6 6", x: "M6 6l12 12M18 6L6 18",
+  up: "M7 11v9H4v-9zM7 12l4-8c1.6 0 2.4 1 2.4 2.4L13 10h5.5a1.8 1.8 0 011.8 2.1l-1.1 6.3a2 2 0 01-2 1.6H7", check: "M5 12.5l4.5 4.5L19 7.5", sort: "M4 6h16M4 12h11M4 18h6", filter: "M4 5h16l-6.3 7.5V19l-3.4-2v-4.5z", list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", bars: "M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4", grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
   play: "M7 4.5v15l12-7.5z", pause: "M6 5h4.5v14H6zM13.5 5H18v14h-4.5z", down: "M6 9l6 6 6-6", plus: "M12 5v14M5 12h14", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   save: "M7 4h10v16l-5-4-5 4z", shelf: "M5 4v16M9.5 4v16M14 4v16M17 4.5l3.5 15", big: "M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6", info: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 7.6v.2",
   wand: "M4 20L15 9M14 4v3M19 9h3M17.5 6.5l2-2M10 5l1 1M18 13l1 1", again: "M20 11a8 8 0 00-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0014.5 4l1.5-2M20 20v-5h-5", note: "M9 18V5l11-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zM20 16a3 3 0 11-6 0 3 3 0 016 0z",
   folder: "M3 6h6l2 2h10v11H3z", dots: "M5 12h.01M12 12h.01M19 12h.01", star: "M12 3.5l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.8l6.1-.7z", pic: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01", mic: "M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM5 11a7 7 0 0014 0M12 18v3", file: "M12 15V4M8 8l4-4 4 4M4 15v5h16v-5", ear: "M7 9a5 5 0 0110 0c0 4-4 4-4 8a3 3 0 01-5.5 1.6M10 9.5a2 2 0 014 0c0 1.5-1.5 2-1.5 3", stop: "M7 7h10v10H7z",
 };
-const icon = name => { const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); if (name === "play" || name === "pause") s.setAttribute("class", "solid"); if (name === "dots") s.style.strokeWidth = 3; p.setAttribute("d", P[name]); s.append(p); return s; };
+const icon = name => { const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); if (["prev", "next", "share"].includes(name)) s.style.fill = "currentColor"; if (["play", "pause"].includes(name)) s.setAttribute("class", "solid"); if (name === "dots" || name === "more") s.style.strokeWidth = 3; p.setAttribute("d", P[name]); s.append(p); return s; };
 const ic = (name, label, onclick, more) => el("button", { type: "button", className: "ic", title: label, aria: { label }, onclick, ...more }, icon(name));
 async function api(path, method = "GET", body, raw) {
   const r = await fetch("/api/" + path, { method, headers: body && !raw ? { "Content-Type": "application/json" } : {}, body: raw ? body : body && JSON.stringify(body) });
@@ -31,14 +35,14 @@ function dialog(big, ...kids) {
 const ends = (ok, cancel = "Cancel") => el("div", { className: "end" }, cancel && el("button", { value: "", formNoValidate: true }, cancel), el("button", { value: "ok", className: "main" }, ok));
 const ask = async (title, text, ok, cancel) => await dialog(false, el("h2", {}, title), el("p", {}, text), ends(ok, cancel)) === "ok";
 const tell = (title, text) => ask(title, text, "OK", "");
-async function askName(title, value, ok = "Save") {
-  const i = el("input", { className: "field", value, maxLength: 80, required: true, aria: { label: "Name" } });
+async function askName(title, value, ok = "Save", max = 80) {
+  const i = el("input", { className: "field", value, maxLength: max, required: true, aria: { label: "Name" } });
   const cancel = el("button", { type: "button", onclick: () => $("dialog").close("") }, "Cancel");
   const p = dialog(false, el("h2", {}, title), i, el("div", { className: "end" }, cancel, el("button", { value: "ok", className: "main" }, ok))); i.select();
   return await p === "ok" ? i.value.trim() : "";
 }
 function pop(anchor, ...kids) {
-  const p = $("pop"); p.hidePopover(); p.replaceChildren(...kids); p.showPopover();
+  const p = $("pop"); p.hidePopover(); ($("dialog").open ? $("dialog") : document.body).append(p); p.replaceChildren(...kids); p.showPopover();
   const a = anchor.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
   p.style.left = Math.max(12, Math.min(a.left, innerWidth - w - 12)) + "px";
   p.style.top = Math.max(12, a.bottom + 6 + h > innerHeight - 12 ? Math.min(a.top - h - 6, innerHeight - h - 12) : a.bottom + 6) + "px";
@@ -87,8 +91,12 @@ const D = {}; { const old = store.get("drafts", {}); for (const k in DEFAULTS) D
 const V = { tab: "Songs", simple: false, visual: "video", closed: {}, ...store.get("view", {}) };
 const kindNow = () => ({ Songs: "song", Remake: "remake", Speech: "speech", Sounds: "sound" })[V.tab] || V.visual;
 const engineOf = k => k === "song" ? D.song.model : k === "remake" ? "ace" : k === "speech" ? D.speech.model : k, engineNow = () => engineOf(kindNow());
-const saveView = () => store.set("view", V);
-let saveTimer; const touched = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.set("drafts", D), 250); refresh(); };
+const saveView = () => { store.set("view", V); saveSoon(); };
+let settingsTimer, loaded = false, savedAs = {}; const parts = () => Object.fromEntries([...Object.entries(D).map(([k, v]) => ["drafts." + k, JSON.stringify(v)]), ...Object.entries(V).map(([k, v]) => ["view." + k, JSON.stringify(v)])]);
+const saveNow = first => { clearTimeout(settingsTimer); settingsTimer = 0; const now = parts(), out = { drafts: {}, view: {}, first: first === true }; let any = false; for (const k in now) if (now[k] && now[k] !== savedAs[k]) { const [a, b] = k.split("."); out[a][b] = JSON.parse(now[k]); any = true; } if (!any) return; savedAs = now; fetch("/api/settings", { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(out) }).then(r => { if (!r.ok) savedAs = {}; }).catch(() => { savedAs = {}; }); };
+const saveSoon = () => { if (!loaded) return; clearTimeout(settingsTimer); settingsTimer = setTimeout(saveNow, 700); }; addEventListener("pagehide", () => { if (settingsTimer) saveNow(); });
+async function loadSettings() { const s = await api("settings"); if (s.drafts) for (const k in DEFAULTS) Object.assign(D[k], s.drafts[k]); if (s.view) Object.assign(V, s.view); loaded = true; if (s.drafts) savedAs = parts(); else saveNow(true); }
+let saveTimer; const touched = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.set("drafts", D), 250); saveSoon(); refresh(); };
 let refreshers = [], drawn = ""; const refresh = () => { if (drawn === kindNow()) refreshers.forEach(f => f()); };       // not while moving to another page
 const set = (k, v) => { D[kindNow()][k] = v; touched(); };
 
@@ -124,11 +132,11 @@ function saveBtn(k, name, title) { const b = ic("save", title, () => { const v =
 function ending() {
   const d = D[kindNow()], w = S.shelf.workspaces.map(x => x.title), t = el("input", { placeholder: "Title (optional)", value: d.title, maxLength: 120, aria: { label: "Title" } }); t.oninput = () => set("title", t.value);
   if (d.workspace && !w.includes(d.workspace)) d.workspace = "";
-  const s = btn(d.workspace || "Select workspace", () => chooser(s, { list: () => S.shelf.workspaces, empty: "No workspaces yet. Make one to group songs, such as an album.", pick: x => { set("workspace", x.title); s.textContent = x.title; }, remove: x => api("shelf/workspaces/" + x.id, "DELETE"),
-    extra: [action("plus", "New workspace", async () => { const n = await askName("New workspace", "", "Create"); if (n) act(async () => { await api("shelf/workspaces", "POST", { title: n }); set("workspace", n); s.textContent = n; }); }), d.workspace && action("folder", "No workspace", () => { set("workspace", ""); s.textContent = "Select workspace"; })].filter(Boolean) }), { className: "chip" });
+  const s = btn(d.workspace || "Add to playlist", () => chooser(s, { list: () => S.shelf.workspaces, empty: "No playlists yet. Make one to group songs, such as an album.", pick: x => { set("workspace", x.title); s.textContent = x.title; },
+    extra: [action("plus", "New playlist", () => act(async () => { const x = await newList(); if (x) { set("workspace", x.title); s.textContent = x.title; } })), d.workspace && action("folder", "No playlist", () => { set("workspace", ""); s.textContent = "Add to playlist"; })].filter(Boolean) }), { className: "chip" });
   return el("section", { className: "card" }, el("div", { className: "line" }, icon("note"), t), el("div", { className: "line" }, icon("folder"), el("span", { className: "name" }, "Save to"), s));
 }
-const media = kinds => S.items.filter(i => kinds.includes(i.kind)).flatMap(i => i.takes.map(t => ({ ref: `${i.id}/${t.n}`, title: i.title, text: `${i.takes.length > 1 ? `Version ${t.n}. ` : ""}${i.about}`, saved: i.created, i, t })));
+const media = kinds => S.items.filter(i => !i.trashed && kinds.includes(i.kind)).flatMap(i => i.takes.map(t => ({ ref: `${i.id}/${t.n}`, title: i.title, text: `${i.takes.length > 1 ? `Version ${t.n}. ` : ""}${i.about}`, saved: i.created, i, t })));
 const nameOf = ref => media(["song", "audio", "sound", "image"]).find(x => x.ref === ref)?.title;
 const songPick = (k, blank) => { const b = btn(nameOf(D[kindNow()][k]) || blank, () => chooser(b, { list: () => media(["song", "audio"]), empty: "Make or add a song first.", pick: x => { set(k, x.ref); draw(); } }), { className: "chip" }); return b; };
 
@@ -139,7 +147,7 @@ const words = s => s.split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
 const addStyles = (...more) => { const have = words(D[kindNow()].styles), low = have.map(x => x.toLowerCase()); for (const m of more) if (!low.includes(m.toLowerCase())) { have.push(m); low.push(m.toLowerCase()); } set("styles", have.join(", ")); draw(); };
 const FILL = [[/hip hop|trap|boom bap|rap/, ["808 bass", "crisp drums", "head-nod groove"]], [/soul|r&b|gospel/, ["warm keys", "deep bass", "stacked harmonies"]], [/country|folk|americana/, ["acoustic guitar", "brushed drums", "storytelling vocal"]], [/house|techno|disco|dance|edm/, ["four on the floor", "bright synths", "danceable"]], [/rock|metal|punk/, ["electric guitar", "live drums", "driving"]], [/jazz|bossa|swing/, ["upright bass", "piano", "brushed drums"]], [/reggae|dancehall|afro/, ["offbeat guitar", "deep bass", "hand percussion"]], [/latin/, ["congas", "nylon guitar", "danceable"]], [/lullaby|ambient|dream/, ["soft pads", "gentle", "slow"]]];
 function complete() { const s = D[kindNow()].styles.toLowerCase(), hit = FILL.find(([r]) => r.test(s)) || [0, ["piano", "bass", "drums"]]; addStyles(...hit[1], ...(/tempo|slow|fast|bpm/.test(s + hit[1].join()) ? [] : ["mid tempo"])); }
-function taste() { const n = {}; for (const i of S.items) if (i.starred && i.kind === "song") for (const t of words(i.settings.styles || "")) { const k = t.toLowerCase(); n[k] = (n[k] || 0) + 1; } return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]); }
+function taste() { const n = {}; for (const i of S.items) if (i.starred && !i.trashed && i.kind === "song") for (const t of words(i.settings.styles || "")) { const k = t.toLowerCase(); n[k] = (n[k] || 0) + 1; } return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]); }
 
 function lyricsCard() {
   const t = text("lyrics", "lyrics", "[Verse]\nWrite your words here, one line at a time\n\n[Chorus]\nPut each part's name in brackets\n\nLeave this empty for an instrumental", V.simple || kindNow() === "remake" ? 9 : 12, 8000);
@@ -231,7 +239,7 @@ const PAGES = {
 const VOICES = [["Warm storyteller", "warm, low and unhurried, like reading a bedtime story", "male"], ["Kind older woman", "soft, slightly raspy and gentle, a little slow", "female"], ["Radio host", "bright, confident and energetic, at a fast pace", "male"], ["Calm guide", "very calm, quiet and slow", "female"], ["Movie trailer", "very deep, dramatic and slow", "male"], ["Best friend", "cheerful, expressive and quick", "female"]];
 const MOODS = { night: ["Good night", 35, 35, 85], morning: ["Good morning", 60, 50, 100], comfort: ["Comfort", 45, 30, 80], party: ["Celebration", 90, 40, 110], chat: ["Just chatting", 55, 50, 100], plain: ["Plain", 50, 50, 100] };
 const isVoice = x => x.i.settings.voice || x.i.engine === "speech";
-function useVoice(s, t) { Object.assign(D.speech, { model: "voice", sample: `${s.id}/${t.n}`, sample_title: s.title.slice(0, 120), sample_from: "", allowed: false }); V.tab = "Speech"; saveView(); touched(); draw(); $("panel").scrollTop = 0; }
+function useVoice(s, t) { V.page = "create"; Object.assign(D.speech, { model: "voice", sample: `${s.id}/${t.n}`, sample_title: s.title.slice(0, 120), sample_from: "", allowed: false }); V.tab = "Speech"; saveView(); touched(); draw(); $("panel").scrollTop = 0; }
 function voiceCard() {
   const d = D.speech, all = () => media(["audio", "speech"]), x = d.sample && all().find(v => v.ref === d.sample); if (d.sample && !x) d.sample = "";
   const own = f => async () => { const i = await f(); if (i) useVoice(i, i.takes[0]); }, sure = x && isVoice(x), ok = el("input", { type: "checkbox", checked: d.allowed }); ok.onchange = () => { set("allowed", ok.checked); note(""); };
@@ -309,7 +317,7 @@ function scoreCard() {
 const MODES = { cover: ["New style", "Same song, played another way. Change the styles, the words, or both."], section: ["Redo a part", "Drag over the part to make again. The rest stays as it is. In the lyrics, keep the whole song and change only that part's words."], extend: ["Make it longer", "Carries the song on past its end, or adds an opening."], add: ["Add an instrument", "Plays one new part that fits your audio."], band: ["Add a band", "Builds a backing around a voice, a guitar or any single part."] };
 const sourceOf = ref => media(["song", "audio", "sound"]).find(x => x.ref === ref);
 function takeSource(ref) { const x = sourceOf(ref), d = D.remake, was = x?.i.settings || {}; d.source = ref; d.start = 0; d.end = x ? Math.min(10, x.t.seconds) : 0; if ("lyrics" in was) Object.assign(d, { lyrics: was.lyrics, styles: was.styles, gender: was.gender || "", language: was.language || "" }); if (x) d.title = ""; touched(); }
-function goRemake(s, t) { takeSource(`${s.id}/${t.n}`); V.tab = "Remake"; saveView(); draw(); $("panel").scrollTop = 0; }
+function goRemake(s, t) { takeSource(`${s.id}/${t.n}`); V.page = "create"; V.tab = "Remake"; saveView(); draw(); $("panel").scrollTop = 0; }
 function region(x) {
   const d = D.remake, c = el("canvas", { className: "region", aria: { label: "The part to make again. Set it below, or drag here." } }), L = x.t.seconds, two = v => Math.round(Math.max(0, Math.min(L, v)) * 10) / 10;
   const box = k => { const i = el("input", { type: "number", className: "num", min: 0, max: Math.ceil(L), step: 0.1, value: d[k], aria: { label: k === "start" ? "From, in seconds" : "To, in seconds" } }); i.oninput = () => { set(k, two(+i.value || 0)); paint(); }; return i; }, from = box("start"), to = box("end");
@@ -375,20 +383,44 @@ async function record() {
 }
 
 /* ---------------------------------------------------------------- top bar, setup, create */
-let S = { items: [], shelf: { lyrics: [], styles: [], voices: [], characters: [], workspaces: [] }, keys: [], setup: null };
+let S = { items: [], shelf: { lyrics: [], styles: [], voices: [], characters: [], workspaces: [], albums: [] }, keys: [], setup: null };
 const note = (t, bad) => { $("note").textContent = t; $("note").className = bad ? "bad" : ""; };
 function drawBar() {
   const k = kindNow(), e = S.setup?.engines, two = (a, b, on, fn) => el("div", { className: "seg", aria: { role: "group" } }, [a, b].map((t, i) => btn(t, () => { fn(!i); saveView(); draw(); }, { aria: { pressed: on === !i } })));
-  const model = btn([el("span", { className: "dot " + (S.now ? "busy" : e?.[engineNow()].installed ? "on" : "") }), "Engine", icon("down")], () => pop(model, el("p", {}, "Each kind has its own engine. They run on this computer."), ...Object.entries(S.setup.engines).map(([key, x]) => el("div", { className: "entry" }, el("button", { type: "button", className: "pick", onclick() { shut(); if (key === "image" || key === "video") { V.visual = key; V.tab = "Visuals"; } else if (MODELS[key]) { V.tab = "Songs"; D.song.model = key; touched(); } else { V.tab = key === "sound" ? "Sounds" : "Speech"; if (key !== "sound") { D.speech.model = key; touched(); } } saveView(); draw(); } }, el("strong", {}, x.label), el("span", {}, x.installed ? "Installed, works offline" : S.setup.installing === key ? "Installing" : `Not installed. About ${x.gb} GB`))))), { className: "pill push" });
+  const model = btn([el("span", { className: "dot " + (S.now ? "busy" : e?.[engineNow()].installed ? "on" : "") }), "Engine", icon("down")], () => pop(model, el("p", {}, "Each kind has its own engine. They run on this computer."), ...Object.entries(S.setup.engines).map(([key, x]) => el("div", { className: "entry" }, el("button", { type: "button", className: "pick", onclick() { shut(); if (key === "image" || key === "video") { V.visual = key; V.tab = "Visuals"; } else if (MODELS[key]) { V.tab = "Songs"; D.song.model = key; touched(); } else { V.tab = key === "sound" ? "Sounds" : "Speech"; if (key !== "sound") { D.speech.model = key; touched(); } } saveView(); draw(); } }, el("strong", {}, x.label), el("span", {}, x.installed ? "Installed, works offline" : x.status === "installing" ? `Installing, ${Math.round(x.done * 100)}%` : x.status === "waiting" ? "Next in line" : `Not installed. About ${x.gb} GB`))))), { className: "pill push" });
   $("bar").replaceChildren(...[V.tab === "Visuals" ? two("Image", "Video", V.visual === "image", i => V.visual = i ? "image" : "video") : V.tab === "Sounds" || V.tab === "Remake" ? null : two("Simple", "Advanced", V.simple, s => V.simple = s), el("span", { className: "pill", title: "It runs on your computer, so there's nothing to pay per song" }, icon("note"), "No credits"), model].filter(Boolean));
 }
 const ENGINE = { ace: "Fast", yue: "Composer", song: "Classic", speech: "Speech", voice: "Voices", sound: "sound", image: "image", video: "video" };
+/* ---------------------------------------------------------------- installing engines: a chart of what's done, running and next */
+const gbs = n => n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`, span = t => t < 60 ? "less than a minute" : t < 3570 ? `${Math.round(t / 60)} min` : `${Math.floor((t + 30) / 3600)} hr ${Math.round(t % 3600 / 60) % 60} min`;
+const at12 = t => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+async function install(k) { const e = S.setup.engines[k]; if (e.terms && !await agree(e.terms)) return; await act(() => api(`engine/${k}/install` + (e.terms ? "?agree=true" : ""), "POST")); }
+function chart() {
+  const s = S.setup, E = s.engines, keys = Object.keys(E).filter(k => ["ace", "yue", "song", "voice"].includes(k) || k === engineNow() || ["installing", "waiting", "failed"].includes(E[k].status)).sort((a, b) => ["ace", "yue", "song", "voice"].indexOf(b) < 0 ? -1 : ["ace", "yue", "song", "voice"].indexOf(a) < 0 ? 1 : 0);
+  const from = el("span", {}), to = el("span", {}), rows = keys.map(k => { const e = E[k], text = el("span", { className: "left" }), fill = el("i", {}), bar = el("div", { className: "bar " + e.status, role: "progressbar", aria: { label: `${ENGINE[k]} engine`, valuemin: 0, valuemax: 100 } }, fill);
+    return { k, text, bar, fill, node: el("div", { className: "plan" }, el("div", { className: "row" }, el("strong", {}, ENGINE[k][0].toUpperCase() + ENGINE[k].slice(1)), text, ["none", "failed", "update"].includes(e.status) && btn(e.status === "failed" ? "Try again" : e.status === "update" ? "Update" : s.installing ? "Add next" : "Install", () => install(k), { title: `${e.status === "update" ? "Update" : "Install"} the ${ENGINE[k]} engine` }), e.status === "waiting" && btn("Take out", () => act(() => api(`engine/${k}/install`, "DELETE")), { title: `Don't install the ${ENGINE[k]} engine now` })), el("div", { className: "lane2" }, bar)) }; });
+  const box = el("div", { className: "chart" }, el("div", { className: "axis" }, from, to), el("div", { className: "plans" }, rows.map(r => r.node)));
+  box.fill = () => {
+    const s = S.setup, E = s.engines, now = Date.now() / 1000, rate = s.rate, line = [s.installing, ...s.waiting].filter(Boolean), start = Math.min(now, ...keys.map(k => E[k].start || now)); let end = now; const when = {};
+    for (const k of line) { const t = rate ? E[k].left / rate : 0; when[k] = [k === s.installing ? E[k].start : end, end + t]; end += t; }
+    for (const k of keys) if (!when[k]) when[k] = E[k].status === "installed" ? E[k].end ? [E[k].start, E[k].end] : null : [end, end + (rate ? E[k].left / rate : 0)];
+    const most = Math.max(1, ...keys.map(k => E[k].left)), last = Math.max(now + 60, ...keys.map(k => when[k]?.[1] || 0)), x = t => (t - start) / (last - start) * 100;
+    from.textContent = line.length ? `Started ${at12(start)}` : ""; to.textContent = rate ? `Ends about ${at12(last)}` : "";
+    for (const r of rows) { const e = E[r.k], w = when[r.k], known = rate && e.left > 0;
+      r.text.textContent = e.status === "installed" ? "Installed" : e.status === "installing" ? `${Math.round(e.done * 100)}% · ${known ? `about ${span(e.left / rate)} left` : "working out the time"}` : e.status === "waiting" ? known ? `Starts about ${at12(w[0])}, takes about ${span(e.left / rate)}` : "Next in line" : `${e.status === "failed" ? "Stopped. " : ""}${e.left ? gbs(e.left) + " to download" : "Ready to finish"}${known ? `, about ${span(e.left / rate)}` : ""}`;
+      const l = w && rate ? x(w[0]) : 0, wide = w && rate ? x(w[1]) - l : e.left ? e.left / most * 100 : 100; r.bar.style.left = l + "%"; r.bar.style.width = Math.max(1.5, wide) + "%"; r.fill.style.width = (e.status === "installed" ? 100 : e.status === "installing" ? e.done * 100 : 0) + "%"; r.bar.setAttribute("aria-valuenow", Math.round(e.status === "installed" ? 100 : e.done * 100)); r.bar.setAttribute("aria-valuetext", r.text.textContent); }
+  };
+  box.fill(); return box;
+}
 let setupBox = null;
 function setupCard() {
-  const k = engineNow(), s = S.setup, e = s.engines[k], here = s.installing === k, failed = s.failed === k, box = el("div", { className: "setup" });
-  if (here) { const pre = el("pre", {}, s.log.join("\n") || "Starting"); box.append(el("h3", {}, `Installing the ${ENGINE[k]} engine`), el("p", {}, "This can take an hour or more, depending on your connection. Keep the program open. You can write while you wait."), pre); requestAnimationFrame(() => pre.scrollTop = pre.scrollHeight); }
-  else box.append(el("h3", {}, failed ? "The install didn't finish" : `Install the ${ENGINE[k]} engine once, then work offline`), el("p", {}, failed ? "Try again to carry on from where it stopped. The last messages:" : `It needs about ${e.gb} GB of disk space, and is made for an NVIDIA graphics card with ${e.vram} GB of memory or more.`), ...(failed ? [el("pre", {}, s.log.join("\n"))] : []), s.installing ? el("p", {}, `Another engine is installing now (${ENGINE[s.installing]}). Start this one after it.`) : btn(failed ? "Try again" : `Install ${ENGINE[k]} engine`, async () => { if (e.terms && !await agree(e.terms)) return; act(() => api(`engine/${k}/install` + (e.terms ? "?agree=true" : ""), "POST")); }));
-  return box;
+  const k = engineNow(), s = S.setup, e = s.engines[k], now = s.installing, failed = e.status === "failed", box = el("div", { className: "setup" }), plan = chart(), sum = el("p", { className: "sum" }), pre = el("pre", {});
+  const logs = title => el("details", {}, el("summary", {}, title), pre);
+  if (now) box.append(el("h3", {}, `${s.engines[now].installed ? "Updating" : "Installing"} the ${ENGINE[now]} engine`), sum, plan, el("p", {}, "Keep the program open. You can write while you wait, and add the other engines so they follow one after another. If it's cut off, it carries on from where it stopped."), logs("Show the details"));
+  else if (e.status === "update") box.append(el("h3", {}, `An update for the ${ENGINE[k]} engine is ready`), el("p", {}, "Only the parts that changed are downloaded. You can keep using the engine and update later."), plan);
+  else box.append(el("h3", {}, failed ? "The install didn't finish" : `Install the ${ENGINE[k]} engine once, then work offline`), el("p", {}, failed ? "Try again to carry on from where it stopped. The last messages:" : `It needs about ${e.gb} GB of disk space, and is made for an NVIDIA graphics card with ${e.vram} GB of memory or more.`), ...(failed ? [el("pre", {}, s.failed[k].join("\n"))] : []), btn(failed ? "Try again" : `Install ${ENGINE[k]} engine`, () => install(k)), plan);
+  box.fill = () => { const s = S.setup, x = s.engines[s.installing]; plan.fill(); if (!x) return; sum.textContent = x.total ? `${gbs(x.total - x.left)} of ${gbs(x.total)}` + (s.rate ? `, at ${(s.rate / 1e6).toFixed(1)} MB a second` : "") : ""; const log = s.log.join("\n") || "Starting"; if (pre.textContent !== log) { pre.textContent = log; pre.scrollTop = pre.scrollHeight; } };
+  box.fill(); return box;
 }
 async function agree(terms) {
   const i = el("input", { type: "checkbox", required: true });
@@ -396,13 +428,13 @@ async function agree(terms) {
 }
 let setupKey = "";
 function drawSetup() {
-  if (!S.setup) return; const k = engineNow(), e = S.setup.engines[k], key = k + JSON.stringify(e.installed ? 1 : S.setup);
-  $("make").disabled = !e.installed; if (key === setupKey && (e.installed || setupBox?.isConnected)) return; setupKey = key; setupBox?.remove(); setupBox = null;
-  if (!e.installed) { setupBox = setupCard(); $("panel").prepend(setupBox); }
+  if (!S.setup) return; const k = engineNow(), e = S.setup.engines[k], show = !e.installed || e.outdated || !!S.setup.installing, key = k + JSON.stringify([show, Object.values(S.setup.engines).map(x => x.status), Object.keys(S.setup.failed)]);
+  $("make").disabled = !e.installed; if (key === setupKey && (!show || setupBox?.isConnected)) return setupBox?.fill(); const open = setupBox?.querySelector("details")?.open; setupKey = key; setupBox?.remove(); setupBox = null;
+  if (show) { setupBox = setupCard(); if (open) setupBox.querySelector("details")?.setAttribute("open", ""); $("panel").prepend(setupBox); setupBox.fill(); }
 }
 const NAMES = { song: "Create song", remake: "Create remake", speech: "Create speech", sound: "Create sound", image: "Create image", video: "Create clip" };
 function draw() {
-  const k = kindNow(), at = $("panel").scrollTop; refreshers = []; drawn = k;
+  drawRail(); const k = kindNow(), at = $("panel").scrollTop; refreshers = []; drawn = k;
   $("tabs").replaceChildren(...["Songs", "Remake", "Speech", "Sounds", "Visuals"].map(t => btn(t, () => { V.tab = t; saveView(); note(""); $("panel").scrollTop = 0; draw(); [...$("tabs").children].find(b => b.textContent === t).focus(); }, { aria: { role: "tab", selected: V.tab === t } })));
   drawBar(); $("panel").replaceChildren(...PAGES[k]().filter(Boolean)); setupKey = ""; drawSetup(); $("panel").scrollTop = at;
   const label = () => $("make").replaceChildren(icon("note"), k === "video" ? `Create ${D.video.seconds}s clip` : NAMES[k] + (D[k].versions > 1 && k !== "speech" ? "s" : "")); label(); refreshers.push(label);
@@ -418,7 +450,7 @@ $("make").onclick = async () => {
 
 /* ---------------------------------------------------------------- the library */
 const KINDS = { song: "Songs", speech: "Speech", sound: "Sounds", image: "Images", video: "Video", audio: "Your audio" };
-let onlyStars = false, cur = null, editing = false; const url = (s, t) => `/api/items/${s.id}/takes/${t.n}/file`, dl = (s, t, k) => `/api/items/${s.id}/takes/${t.n}/download/${k}`;
+let cur = null, editing = false; const url = (s, t) => `/api/items/${s.id}/takes/${t.n}/file`, dl = (s, t, k) => `/api/items/${s.id}/takes/${t.n}/download/${k}`;
 const busyNow = x => ["queued", "working"].includes(x?.status), same = (s, t) => cur && cur.s.id === s.id && cur.t.n === t.n, link = (t, href) => el("a", { href, download: "" }, t);
 async function act(fn) { try { await fn(); await poll(); } catch (e) { tell("That didn't work", e.message); } }
 function wave(c, peaks, done, on, rest) {
@@ -426,71 +458,311 @@ function wave(c, peaks, done, on, rest) {
   const g = c.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); const n = Math.floor(w / 4);
   for (let i = 0; i < n; i++) { const a = Math.floor(i * peaks.length / n), b = Math.max(a + 1, Math.floor((i + 1) * peaks.length / n)), v = Math.max(2, Math.max(...peaks.slice(a, b)) * h); g.fillStyle = i / n < done ? on : rest; g.fillRect(i * 4, (h - v) / 2, 2.5, v); }
 }
-function progress(s, t) { const p = el("div", { className: "prog" }, el("p", { className: "sub" }), el("div", { className: "pbar" }, el("i"))); p.dataset.id = s.id; p.dataset.n = t ? t.n : 0; return p; }
+function progress(s, t, kind = "finish") { const p = el("div", { className: "prog" }, el("p", { className: "sub" }), el("div", { className: "pbar" }, el("i"))); p.dataset.id = s.id; p.dataset.n = t ? t.n : 0; p.dataset.kind = t ? kind : ""; return p; }
 function drawProgress() {
   for (const box of document.querySelectorAll(".prog")) {
-    const n = +box.dataset.n, w = S.now?.song === box.dataset.id && (S.now.kind === "finish" ? S.now.take === n : !n) ? S.now : null; let t = "Waiting for its turn";
+    const n = +box.dataset.n, w = S.now?.song === box.dataset.id && (["finish", "split"].includes(S.now.kind) ? S.now.take === n && S.now.kind === box.dataset.kind : !n) ? S.now : null; let t = "Waiting for its turn";
     if (w) { const s = S.items.find(x => x.id === w.song); t = w.stage; if (w.kind === "make" && s?.settings.versions > 1 && w.progress) t += `, version ${w.take} of ${s.settings.versions}`; const gone = Date.now() / 1000 - w.started; if (w.progress > 0.03 && gone > 5) t += `, up to ${Math.max(1, Math.ceil(gone / w.progress * (1 - w.progress) / 60))} min left`; if (w.device === "cpu") t += ". No supported graphics card found, so this will be very slow"; }
     box.firstChild.textContent = t; box.querySelector("i").style.width = (w ? Math.round(w.progress * 100) : 0) + "%";
   }
 }
 function sounding(s, t) {
-  const c = el("canvas", { onclick: e => play(s, t, e.offsetX / c.clientWidth) }), f = t.finish || {}, can = ["song", "audio"].includes(s.kind), from = s.settings.source && sourceOf(s.settings.source); c._p = t.peaks;
-  const tools = el("div", { className: "tools" }, link("WAV", dl(s, t, "wav")), S.ffmpeg && link("MP3", dl(s, t, "mp3")), f.master && link("Master", dl(s, t, "master")), f.zip && link(f.split ? "Stems and MIDI" : "Finished track", dl(s, t, "zip")), s.engine === "speech" && btn("Use this voice", () => useVoice(s, t)), s.settings.voice && btn("Speak with it", () => useVoice(s, t)), t.score && link("Score MIDI", dl(s, t, "mid")), t.score && btn("Edit score", () => editScore(s, t)), s.kind !== "speech" && btn("Remake", () => goRemake(s, t)), from && btn("Compare", () => compare(s, t, from), { title: `Switch between this and "${from.title}" at the same spot` }), can && !busyNow(f) && btn(f.status === "done" ? "Finish again" : "Finish", () => finish(s, t)), s.kind === "song" && btn("Cover art", () => { Object.assign(D.image, { prompt: `Album cover for "${s.title}": ${s.settings.styles || s.about}`, aspect: "1:1", title: s.title + " cover", workspace: s.workspace }); goVisual("image"); }), can && btn("Video", () => { D.video.music = `${s.id}/${t.n}`; goVisual("video"); }));
-  const r = el("div", { className: "take" }, btn(icon("play"), () => same(s, t) ? toggle() : play(s, t), { className: "pp", aria: { label: `Play ${s.title}, version ${t.n}` } }), c, el("span", { className: "len" }, clock(t.seconds)), tools); r._s = s; r._t = t; c._r = r;
-  if (busyNow(f)) { const p = progress(s, t); p.classList.add("wide"); r.append(p); } if (f.status === "failed") r.append(el("p", { className: "msg wide" }, "Finishing failed: " + f.message)); return r;
+  const c = el("canvas", { onclick: e => start(s, t, e.offsetX / c.clientWidth) }), f = t.finish || {}, can = ["song", "audio"].includes(s.kind), from = s.settings.source && sourceOf(s.settings.source); c._p = t.peaks;
+  const tools = el("div", { className: "tools" }, link("WAV", dl(s, t, "wav")), S.ffmpeg && link("MP3", dl(s, t, "mp3")), f.master && link("Master", dl(s, t, "master")), f.zip && link(f.split ? "Stems and MIDI" : "Finished track", dl(s, t, "zip")), s.engine === "speech" && btn("Use this voice", () => useVoice(s, t)), s.settings.voice && btn("Speak with it", () => useVoice(s, t)), t.score && link("Score MIDI", dl(s, t, "mid")), t.score && btn("Edit score", () => editScore(s, t)), s.kind !== "speech" && btn("Remake", () => goRemake(s, t)), from && btn("Compare", () => compare(s, t, from), { title: `Switch between this and "${from.title}" at the same spot` }), s.kind !== "speech" && btn("Stems and MIDI", () => openStems(s, t)), can && !busyNow(f) && btn(f.status === "done" ? "Finish again" : "Finish", () => finish(s, t)), s.kind === "song" && btn("Cover art", () => coverArt(s)), can && btn("Video", () => musicVideo(s, t)));
+  const r = el("div", { className: "take" }, btn(icon("play"), () => same(s, t) ? toggle() : start(s, t), { className: "pp", aria: { label: `Play ${s.title}, version ${t.n}` } }), c, el("span", { className: "len" }, clock(t.seconds)), t.how && el("p", { className: "sub wide" }, `Version ${t.n}: ${t.how}`), tools); r._s = s; r._t = t; c._r = r;
+  if (busyNow(f)) { const p = progress(s, t); p.classList.add("wide"); r.append(p); } if (busyNow(t.stems)) { const p = progress(s, t, "split"); p.classList.add("wide"); r.append(p); } if (f.status === "failed") r.append(el("p", { className: "msg wide" }, "Finishing failed: " + f.message)); return r;
 }
-const goVisual = k => { V.tab = "Visuals"; V.visual = k; saveView(); touched(); draw(); $("panel").scrollTop = 0; $("prompt").focus(); };
+const coverArt = s => { Object.assign(D.image, { prompt: `Album cover for "${s.title}": ${s.settings.styles || s.about}`, aspect: "1:1", title: s.title + " cover", workspace: s.workspace }); goVisual("image"); }, musicVideo = (s, t) => { D.video.music = `${s.id}/${t.n}`; goVisual("video"); };
+const goVisual = k => { V.page = "create"; V.tab = "Visuals"; V.visual = k; saveView(); touched(); draw(); $("panel").scrollTop = 0; $("prompt").focus(); };
 function compare(s, t, x) { const at = cur ? audio.currentTime : 0; if (same(s, t)) play(x.i, x.t, Math.min(1, at / x.t.seconds)); else play(s, t, same(x.i, x.t) ? Math.min(1, at / t.seconds) : 0); }
 async function editScore(s, t) {
   if (!await ask("Open this score?", `The Songs page will be filled with everything used for "${s.title}". Change the score, the words or the style, then create it again.`, "Open")) return;
   act(async () => { const { text } = await api(`items/${s.id}/takes/${t.n}/score`); reuse(s); Object.assign(D.song, { model: "yue", score: text, scored: text, composing: D.song.composing === "off" ? "full" : D.song.composing }); V.closed.score = false; touched(); draw(); $("score").scrollIntoView({ block: "center" }); });
 }
-const seeing = (s, t) => s.kind === "video" ? el("div", {}, el("video", { src: url(s, t), controls: true, loop: true, preload: "metadata" }), el("div", { className: "tools" }, link("MP4", dl(s, t, "mp4")))) : el("div", {}, el("img", { src: url(s, t), alt: s.title, loading: "lazy" }), el("div", { className: "tools" }, link("PNG", dl(s, t, "png")), btn("Animate", () => { D.video.start = `${s.id}/${t.n}`; V.tab = "Visuals"; V.visual = "video"; saveView(); touched(); draw(); $("prompt").focus(); })));
+const seeing = (s, t) => s.kind === "video" ? el("div", {}, el("video", { src: url(s, t), controls: true, loop: true, preload: "metadata" }), el("div", { className: "tools" }, link("MP4", dl(s, t, "mp4")))) : el("div", {}, el("img", { src: url(s, t), alt: s.title, loading: "lazy" }), el("div", { className: "tools" }, link("PNG", dl(s, t, "png")), btn("Animate", () => { V.page = "create"; D.video.start = `${s.id}/${t.n}`; V.tab = "Visuals"; V.visual = "video"; saveView(); touched(); draw(); $("prompt").focus(); })));
 function reuse(s) {                                    // put everything that made it back on the page
   const k = s.settings.mode ? "remake" : s.kind, d = structuredClone(DEFAULTS[k]); for (const o in s.settings) if (o in d) d[o] = s.settings[o];
   if (k === "song") { d.model = s.settings.model || "song"; d.custom = !!s.settings.seconds; d.seconds = s.settings.seconds || 180; d.scored = d.score; } if (k === "speech") { d.background = !!d.music; d.allowed = false; d.model = s.settings.model || "speech"; if (!d.sample_from) d.sample_from = ""; }
   if (!d.bpm && "bpm" in d) d.bpm = ""; if ("music_from" in d && !d.music_from) d.music_from = ""; d.title = s.title; d.workspace = s.workspace; D[k] = d;
-  V.tab = { song: "Songs", remake: "Remake", speech: "Speech", sound: "Sounds" }[k] || "Visuals"; if (V.tab === "Visuals") V.visual = k; V.simple = false; saveView(); touched(); draw(); $("panel").scrollTop = 0;
+  V.page = "create"; V.tab = { song: "Songs", remake: "Remake", speech: "Speech", sound: "Sounds" }[k] || "Visuals"; if (V.tab === "Visuals") V.visual = k; V.simple = false; saveView(); touched(); draw(); $("panel").scrollTop = 0;
 }
 function item(s) {
-  const h = el("h3", {}, s.title), a = el("article", {}, el("div", { className: "row" }, h, ic("star", "Favorite", () => act(() => api("items/" + s.id, "PATCH", { starred: !s.starred })), { className: "ic star", aria: { label: "Favorite", pressed: s.starred } })), el("p", { className: "sub" }, [KINDS[s.kind].replace(/s$/, ""), s.workspace, s.about].filter(Boolean).join(" · ")));
+  const h = el("h3", {}, s.title), a = el("article", {}, el("div", { className: "row" }, pickBox(s), h, ...likes(s), lib().look !== "wave" && ic("down", "Show less", () => { opened.delete(s.id); drawItems(); }, { className: "ic less" })), el("p", { className: "sub" }, [KINDS[s.kind].replace(/s$/, ""), s.workspace, s.about].filter(Boolean).join(" · ")));
   if (busyNow(s)) a.append(progress(s)); if (s.message) a.append(el("p", { className: "msg" }, s.message));
   if (["image", "video"].includes(s.kind)) a.append(el("div", { className: "pics" }, s.takes.map(t => seeing(s, t)))); else a.append(...s.takes.map(t => sounding(s, t)));
   const again = () => reuse(s), page = s.settings.mode ? "remake" : s.kind;
   a.append(el("div", { className: "tools" },
     page in DEFAULTS && Object.keys(s.settings).length > 0 && btn("Use again", async () => { if (await ask("Replace what's on the page?", `The page will be filled with everything used for "${s.title}".`, "Replace")) again(); }),
     btn("Rename", () => { const i = el("input", { value: s.title, maxLength: 120, className: "rename", aria: { label: "New title" } }); let over = false; const end = ok => { if (over) return; over = true; editing = false; const v = i.value.trim(); if (ok && v && v !== s.title) act(() => api("items/" + s.id, "PATCH", { title: v })); else i.replaceWith(h); }; editing = true; h.replaceWith(i); i.select(); i.onblur = () => end(true); i.onkeydown = e => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }; }),
-    btn("Move", e => chooser(e.currentTarget, { list: () => [{ title: "No workspace", text: "" }, ...S.shelf.workspaces], empty: "", pick: x => act(() => api("items/" + s.id, "PATCH", { workspace: x.id ? x.title : "" })) })),
-    busyNow(s) ? btn("Stop", () => act(() => api(`items/${s.id}/stop`, "POST"))) : btn("Delete", async () => { if (await ask("Delete this?", `"${s.title}" and everything made from it will be deleted from this computer. This can't be undone.`, "Delete")) act(async () => { await api("items/" + s.id, "DELETE"); if (cur?.s.id === s.id) unload(); }); })));
+    btn("Move to playlist", e => moveMenu(e.currentTarget, [s.id])),
+    busyNow(s) ? btn("Stop", () => act(() => api(`items/${s.id}/stop`, "POST"))) : btn("Notes", () => notes(s)), btn("Move to trash", () => trash([s]))));
   return a;
 }
-function options(sel, list) { const v = sel.value; sel.replaceChildren(...list.map(([a, b]) => el("option", { value: a }, b))); sel.value = list.some(x => x[0] === v) ? v : ""; }
+/* ---------------------------------------------------------------- playlists, sorting, filters and views */
+const picked = new Set(), opened = new Set(); let dragging = false;
+const lib = () => V.lib = { list: "", sort: "new", show: [], hide: true, look: "list", ...V.lib };
+const setLib = x => { Object.assign(lib(), x); saveView(); drawItems(); };
+const isAlbum = x => S.shelf.albums.some(y => y.id === x.id), kindOf = x => isAlbum(x) ? "album" : "playlist", fieldOf = x => isAlbum(x) ? "album" : "workspace", rowOf = x => S.shelf[isAlbum(x) ? "albums" : "workspaces"];
+const inList = x => S.items.filter(s => !s.trashed && s[fieldOf(x)] === x.title), many = n => `${n} ${n === 1 ? "item" : "items"}`;
+const paint = id => { let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; const a = h % 360; return `conic-gradient(from ${h % 90}deg, hsl(${a} 75% 62%), hsl(${(a + 70) % 360} 70% 48%), hsl(${(a + 150) % 360} 65% 58%), hsl(${a} 75% 62%))`; };
+const dot = x => { const i = el("i", { className: "disc" }); i.style.background = paint(x.id); return i; };
+async function newList(album) { const n = await askName(album ? "New album" : "New playlist", "", "Create", 60); return n && await api(album ? "shelf/albums" : "shelf/workspaces", "POST", { title: n }); }
+const openList = id => { picked.clear(); setLib({ list: id, trash: false }); $("library").scrollTop = 0; };
+const renamed = (was, now) => { for (const k in D) if (D[k].workspace === was) D[k].workspace = now; touched(); };
+async function move(ids, to, album = false) { await api("move", "POST", { ids, to: to?.id || "", album }); picked.clear(); note(`Moved ${many(ids.length)} ${to ? `to ${to.title}` : `out of the ${album ? "album" : "playlist"}`}.`); }
+const moveMenu = (anchor, ids, album = false) => chooser(anchor, { list: () => album ? S.shelf.albums : S.shelf.workspaces, empty: album ? "No albums yet." : "No playlists yet.", find: album ? "Find an album" : "Find a playlist", pick: x => act(() => move(ids, x)),
+  extra: [action("plus", album ? "New album" : "New playlist", () => act(async () => { const x = await newList(album); if (x) await move(ids, x); })), S.items.some(s => ids.includes(s.id) && s[album ? "album" : "workspace"]) && action("folder", album ? "No album" : "No playlist", () => act(() => move(ids, null, album)))].filter(Boolean) });
+async function editList(x) { const n = await askName(`Edit ${kindOf(x)} name`, x.title, "Save", 60); if (n && n !== x.title) act(async () => { const y = await api("playlists/" + x.id, "PATCH", { title: n }); if (!isAlbum(x)) renamed(x.title, y.title); }); }
+async function deleteList(x) {
+  const n = inList(x).length, album = isAlbum(x), what = kindOf(x), others = rowOf(x).filter(y => y.id !== x.id); let to = "";
+  if (!n) { if (!await ask(`Delete "${x.title}"?`, `This ${what} is empty.`, `Delete ${what}`)) return; }
+  else {
+    const pick = el("select", { className: "field", required: true, aria: { label: "Move them to" } }, el("option", { value: "" }, album ? "Choose an album" : "Choose a playlist"), ...others.map(y => el("option", { value: y.id }, y.title)), el("option", { value: "new" }, `A new ${what}`), el("option", { value: "none" }, `No ${what}, keep them in the library`));
+    const name = el("input", { className: "field", maxLength: 60, placeholder: `Name of the new ${what}`, hidden: true, aria: { label: `Name of the new ${what}` } }); pick.onchange = () => { name.hidden = !(name.required = pick.value === "new"); if (!name.hidden) name.focus(); };
+    if (await dialog(false, el("h2", {}, `Delete "${x.title}"?`), el("p", {}, `It has ${many(n)}. Where should ${n === 1 ? "it" : "they"} go? Only the ${what} is deleted, never your songs.`), pick, name, ends("Move and delete")) !== "ok") return;
+    to = pick.value === "none" ? "" : pick.value; if (to === "new" && !name.value.trim()) return tell(`Give the new ${what} a name`, "Nothing was changed.");
+    if (to === "new") try { to = (await api(album ? "shelf/albums" : "shelf/workspaces", "POST", { title: name.value })).id; } catch (e) { return tell("That didn't work", e.message); }
+  }
+  act(async () => { await api(`playlists/${x.id}?to=${to}`, "DELETE"); if (!album) renamed(x.title, ""); lib().list = to; saveView(); note(`Deleted ${x.title}.${n ? ` Its ${many(n)} ${n === 1 ? "is" : "are"} safe.` : ""}`); await poll(); drawItems(); });
+}
+function drawLists() {
+  const L = lib(), all = S.shelf.workspaces, own = [...all, ...S.shelf.albums]; if (L.list && S.setup && !SMART[L.list] && !own.some(x => x.id === L.list)) L.list = "";
+  const full = V.page === "library", home = full && !L.list && !L.trash && !$("search").value; $("lists").hidden = full; $("home").hidden = !home; if (home) drawHome();
+  $("where").replaceChildren(full && !home ? btn([icon("side"), "Library"], () => { $("search").value = ""; openList(""); }, { className: "back" }) : "Library");
+  const tab = (x, name) => { const b = btn([x && dot(x), el("span", {}, name)], () => { picked.clear(); setLib({ list: x ? x.id : "", trash: false }); }, { className: "tab", title: name, aria: { pressed: !L.trash && L.list === (x ? x.id : "") } }); b.ondragover = e => { if (dragging) { e.preventDefault(); b.classList.add("over"); } }; b.ondragleave = () => b.classList.remove("over"); b.ondrop = e => { e.preventDefault(); const ids = dragging; dragging = false; if (ids) act(() => move(ids, x)); }; return b; };
+  $("lists").replaceChildren(btn([icon("plus"), "New playlist"], () => act(async () => { const x = await newList(); if (x) { Object.assign(lib(), { list: x.id, trash: false }); saveView(); } }), { className: "tab" }), tab(null, "All songs"), ...all.map(x => tab(x, x.title)));
+  const gone = S.items.filter(s => s.trashed); $("bin").setAttribute("aria-pressed", !!L.trash);
+  if (L.trash) return $("list-head").replaceChildren(el("div", {}, el("h3", {}, "Trash"), el("p", { className: "sub" }, `${many(gone.length)}. They stay here until you delete them.`)), gone.length ? btn([icon("trash"), "Empty trash"], () => destroy(gone), { className: "pill" }) : "");
+  if (home) return $("list-head").replaceChildren(el("h3", { className: "mine" }, "My Songs"));
+  if (SMART[L.list]) { const [name, i, , , tint] = SMART[L.list], b = el("i", { className: "disc smart" }, icon(i)); b.style.background = tint; return $("list-head").replaceChildren(b, el("div", {}, el("h3", {}, name), el("p", { className: "sub" }, many(shown().length))), btn([icon("play"), "Play all"], () => playAll(), { className: "pill" })); }
+  const x = own.find(x => x.id === L.list), face = x && dot(x), art = x && coverOf({ kind: "", takes: [], title: x.title }); if (art) face.style.background = `center/cover url("${art}")`;
+  $("list-head").replaceChildren(...(x ? [face, el("div", {}, el("h3", {}, x.title), el("p", { className: "sub" }, `${isAlbum(x) ? "Album" : "Playlist"} · ${many(inList(x).length)}`)), isAlbum(x) && btn([icon("pic"), "Cover art"], () => { goPage("create"); coverArt({ title: x.title, settings: { styles: inList(x).map(s => s.settings.styles).filter(Boolean)[0] || "" }, about: "", workspace: "" }); }, { className: "pill" }) || "", btn([icon("play"), "Play all"], () => playAll(), { className: "pill" }), btn([icon("pen"), "Edit name"], () => editList(x), { className: "pill" }), btn([icon("trash"), "Delete"], () => deleteList(x), { className: "pill" })] : []));
+}
+function playAll() { const q = shown().filter(s => s.takes[0]?.seconds).map(s => [s, s.takes[0]]); if (!q.length) return note("There's nothing to play here yet."); const i = V.player?.shuffle ? Math.floor(Math.random() * q.length) : 0; play(...q[i]); fill(q); }
+const SMART = {       // lists that fill themselves: name, picture, what's in it, newest by, colors
+  liked: ["Liked Songs", "up", s => s.starred, "created", "linear-gradient(160deg,#6b86f2,#35a5b8 55%,#27c840)"],
+  played: ["Recently Played", "clock", s => s.played, "played", "linear-gradient(165deg,#ff7a62,#e86aa0 55%,#f3c4da)"],
+  made: ["Recently Made", "song", s => Date.now() / 1000 - s.created < 30 * 86400 && !["audio"].includes(s.kind), "created", "linear-gradient(150deg,#c49325,#a3b52e 45%,#d5605c)"],
+  downloaded: ["Downloaded", "tray", s => s.downloaded, "downloaded", "linear-gradient(165deg,#f0598d,#eeb04c 50%,#c9bdf0)"],
+  shared: ["Shared", "people", s => s.shared, "shared", "linear-gradient(165deg,#c8922a,#7a9a5e 50%,#c06bd0)"],
+  uploaded: ["Uploaded", "lift", s => s.kind === "audio", "created", "linear-gradient(165deg,#62c9ea,#7b84ee 50%,#d9c0f3)"],
+};
+function tile(name, under, face, open, songs) {
+  const b = el("button", { type: "button", className: "face", aria: { label: `Open ${name}` }, onclick: open }, face), go = ic("play", `Play ${name}`, () => { const q = songs().filter(s => s.takes[0]?.seconds).map(s => [s, s.takes[0]]); if (!q.length) return note(`There's nothing to play in ${name} yet.`); play(...q[0]); fill(q); }, { className: "ic go" });
+  return el("div", { className: "tile" }, el("div", { className: "stack" }, b, go), el("strong", {}, name), el("span", {}, under));
+}
+function drawHome() {
+  const group = x => { const songs = () => inList(x), art = coverOf({ kind: "", takes: [], title: x.title }) || songs().map(coverOf).find(Boolean), t = tile(x.title, many(songs().length), icon(isAlbum(x) ? "album" : "note"), () => openList(x.id), songs), f = t.querySelector(".face"); f.style.background = art ? `center/cover url("${art}")` : paint(x.id); if (art) f.replaceChildren(); return t; };
+  const smart = Object.entries(SMART).map(([k, [name, i, is, by, tint]]) => { const songs = () => S.items.filter(s => !s.trashed && is(s)).sort((a, b) => (b[by] || 0) - (a[by] || 0)), t = tile(name, V.name || "You", icon(i), () => openList(k), songs); t.querySelector(".face").style.background = tint; return t; });
+  const head = (name, add, fn) => el("div", { className: "row" }, el("h3", {}, name), btn([icon("plus"), add], fn, { className: "pill" })), make = album => () => act(async () => { const x = await newList(album); if (x) openList(x.id); });
+  $("home").replaceChildren(head("Playlists", "New playlist", make(false)), el("div", { className: "tiles" }, smart, S.shelf.workspaces.map(group)), head("Albums", "New album", make(true)), S.shelf.albums.length ? el("div", { className: "tiles" }, S.shelf.albums.map(group)) : el("p", { className: "sub" }, "You haven't created any albums yet."));
+}
+const TYPES = { song: ["Songs", s => s.kind === "song" && !s.settings.mode], remake: ["Remakes", s => !!s.settings.mode], speech: ["Speech", s => s.kind === "speech"], voice: ["Saved voices", s => !!s.settings.voice], sound: ["Sounds", s => s.kind === "sound"], audio: ["Your audio", s => s.kind === "audio"], image: ["Images", s => s.kind === "image"], video: ["Video", s => s.kind === "video"] };
+const LIKES = { liked: ["Liked", s => s.starred], disliked: ["Disliked", s => s.disliked] };
+const SORTS = { new: "Newest", old: "Oldest", name: "A to Z", played: "Most played", liked: "Liked first", disliked: "Disliked first" }, VIEWS = { list: ["list", "List"], wave: ["bars", "Waveform"], grid: ["grid", "Grid"] };
+function shown() {
+  const L = lib(), q = $("search").value.toLowerCase().trim(), list = [...S.shelf.workspaces, ...S.shelf.albums].find(x => x.id === L.list), smart = SMART[L.list], any = (set, s) => { const on = L.show.filter(k => k in set); return !on.length || on.some(k => set[k][1](s)); };
+  if (L.trash) return S.items.filter(s => s.trashed);
+  const out = S.items.filter(s => !s.trashed && (!list || s[fieldOf(list)] === list.title) && (!smart || smart[2](s)) && any(TYPES, s) && any(LIKES, s) && !(L.hide && s.disliked && !L.show.includes("disliked")) && (!q || [s.title, s.about, s.settings.lyrics, s.settings.script, voiceOf(s)].join(" ").toLowerCase().includes(q)));
+  if (smart && L.sort === "new") out.sort((a, b) => (b[smart[3]] || 0) - (a[smart[3]] || 0));
+  const by = { old: (a, b) => a.created - b.created, name: (a, b) => a.title.localeCompare(b.title), played: (a, b) => (b.plays || 0) - (a.plays || 0), liked: (a, b) => !!b.starred - !!a.starred, disliked: (a, b) => !!b.disliked - !!a.disliked }[L.sort]; return by ? out.sort(by) : out;
+}
+const choice = (on, name, text, fn) => btn([icon(name), el("span", {}, text), on && icon("check")], fn, { className: "do tick", aria: { pressed: !!on } });
+$("sort").onclick = e => pop(e.currentTarget, ...Object.entries(SORTS).map(([k, t]) => choice(lib().sort === k, "sort", t, () => { shut(); setLib({ sort: k }); })));
+$("look").onclick = e => pop(e.currentTarget, ...Object.entries(VIEWS).map(([k, [i, t]]) => choice(lib().look === k, i, t, () => { shut(); opened.clear(); setLib({ look: k }); })));
+$("filter").onclick = e => { const b = e.currentTarget, L = lib(), flip = k => { setLib({ show: L.show.includes(k) ? L.show.filter(x => x !== k) : [...L.show, k] }); b.onclick({ currentTarget: b }); };
+  pop(b, ...Object.entries({ ...LIKES, ...TYPES }).map(([k, [t]]) => choice(L.show.includes(k), { liked: "up", disliked: "up", voice: "mic", speech: "mic", remake: "again", audio: "file", image: "pic", video: "pic" }[k] || "note", t, () => flip(k))), choice(L.hide, "up", "Hide disliked", () => { setLib({ hide: !L.hide }); b.onclick({ currentTarget: b }); }), L.show.length > 0 && action("again", "Show everything", () => setLib({ show: [] }))); };
+const likes = s => [["starred", "Like"], ["disliked", "Dislike"]].map(([k, t]) => ic("up", t, () => act(() => api("items/" + s.id, "PATCH", { [k]: !s[k] })), { className: `ic star ${k}`, aria: { label: t, pressed: !!s[k] } }));
+const pickBox = s => { const i = el("input", { type: "checkbox", className: "pickbox", checked: picked.has(s.id), aria: { label: `Select ${s.title}` } }); i.onchange = () => { i.checked ? picked.add(s.id) : picked.delete(s.id); drawPicked(); }; return i; };
+function drawPicked() {
+  const have = new Set(S.items.map(s => s.id)); for (const id of picked) if (!have.has(id)) picked.delete(id);
+  $("picked").hidden = !picked.size; $("picked").replaceChildren(el("strong", {}, `${picked.size} selected`), btn([icon("folder"), "Move to playlist"], e => moveMenu(e.currentTarget, [...picked]), { className: "pill" }), btn([icon("trash"), "Trash"], () => trash(S.items.filter(s => picked.has(s.id))), { className: "pill" }), btn("Select all shown", () => { shown().forEach(s => picked.add(s.id)); drawItems(); }, { className: "pill" }), btn("Clear", () => { picked.clear(); drawItems(); }, { className: "pill" }));
+}
+const draggable = (n, s) => { n.draggable = true; n.ondragstart = e => { dragging = picked.has(s.id) ? [...picked] : [s.id]; e.dataTransfer.setData("text/plain", s.title); e.dataTransfer.effectAllowed = "move"; }; n.ondragend = () => { dragging = false; drawItems(); }; return n; };
+const voiceOf = s => s.settings.sample_title || (s.settings.voice && typeof s.settings.voice === "string" && (S.shelf.voices.find(v => v.text === s.settings.voice)?.title || "")) || "";
+const badge = s => [s.kind === "audio" ? "Upload" : ENGINE[s.engine] && !["speech", "sound", "image", "video"].includes(s.engine) ? ENGINE[s.engine] : KINDS[s.kind].replace(/s$/, ""), s.settings.mode && "remake"].filter(Boolean).join(" ");
+function small(s) {
+  const t = s.takes[0], sound = t?.seconds, thumb = el("button", { type: "button", className: "thumb" + (sound ? " plays" : ""), aria: { label: sound ? `Play ${s.title}` : `Open ${s.title}` }, onclick() { if (!sound) { opened.add(s.id); drawItems(); } else cur?.s.id === s.id ? toggle() : start(s, t); } }, coverOf(s) ? [el("img", { src: coverOf(s), alt: "", loading: "lazy" }), sound && icon("play")] : icon(sound ? "play" : s.kind === "video" ? "pic" : "note"), sound && el("span", {}, clock(t.seconds)));
+  thumb.style.background = paint(s.id); thumb._s = s;
+  const a = el("article", { className: "small" }, pickBox(s), draggable(thumb, s), el("div", { className: "text" }, el("div", { className: "name" }, draggable(el("h3", {}, s.title), s), el("span", { className: "badge" }, badge(s))), el("p", { className: "sub" }, s.about), s.message && el("p", { className: "msg" }, s.message), busyNow(s) && progress(s), s.takes.filter(x => busyNow(x.stems)).map(x => progress(s, x, "split")), s.takes.filter(x => busyNow(x.finish)).map(x => progress(s, x)),
+      el("div", { className: "tools acts" }, voiceOf(s) && btn([dot({ id: voiceOf(s) }), el("span", {}, voiceOf(s))], () => { $("search").value = voiceOf(s); drawItems(); }, { className: "voice", title: `Voice: ${voiceOf(s)}. Show everything with it` }), sound && btn([icon("play"), String(s.plays || 0)], () => cur?.s.id === s.id ? toggle() : start(s, t), { className: "count", title: `Played ${s.plays || 0} ${s.plays === 1 ? "time" : "times"}` }), ...likes(s), ic("talk", "Notes", () => notes(s), { className: "ic" + (s.notes ? " has" : "") }), sound && btn([icon("share"), "Share"], e => share(e.currentTarget, s, t)), [s.workspace, s.album].filter(Boolean).map(x => el("span", { className: "in" }, x)))),
+    el("div", { className: "tools side" }, s.takes.length > 1 && sound && (s.takes.length < 4 ? s.takes.slice(1).map(x => btn(`Version ${x.n}`, () => same(s, x) ? toggle() : start(s, x), { title: x.how || "" })) : btn([`${s.takes.length} versions`, icon("down")], e => pop(e.currentTarget, ...s.takes.map(x => action("play", `Version ${x.n}${x.how ? `: ${x.how}` : ""}`, () => start(s, x)))))), sound && s.kind !== "speech" && btn([icon("again"), "Remake"], () => goRemake(s, t)), ic("dots", "More", e => songMenu(e.currentTarget, s, t))));
+  a._id = s.id; if (s.trashed) { a.querySelector(".pickbox").remove(); a.querySelector(".acts").remove(); a.querySelector(".side").replaceChildren(btn("Restore", () => act(() => api("items/" + s.id, "PATCH", { trashed: false }))), btn("Delete forever", () => destroy([s]))); }
+  return a;
+}
+const day = t => { const d = new Date(t * 1000), n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5); return n < 1 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? d.toLocaleDateString(undefined, { weekday: "long" }) : d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }); };
 function drawItems() {
-  if (editing || [...document.querySelectorAll("#items video")].some(v => !v.paused)) return;
-  options($("kind"), [["", "Everything"], ...Object.entries(KINDS)]); options($("space"), [["", "All workspaces"], ...S.shelf.workspaces.map(w => [w.title, w.title])]);
-  const q = $("search").value.toLowerCase().trim(), k = $("kind").value, w = $("space").value;
-  const show = S.items.filter(s => (!onlyStars || s.starred) && (!k || s.kind === k) && (!w || s.workspace === w) && (!q || [s.title, s.about, s.settings.lyrics, s.settings.script].join(" ").toLowerCase().includes(q)));
-  $("items").replaceChildren(...show.map(item)); if (!show.length) $("items").append(el("p", { className: "empty" }, S.items.length ? "Nothing matches." : "Nothing here yet. What you make shows up here, ready to play and download.")); drawProgress(); drawWaves();
+  if (editing || dragging || [...document.querySelectorAll("#items video")].some(v => !v.paused)) return;
+  const L = lib(); drawLists(); drawPicked(); $("sort").replaceChildren(icon("sort"), SORTS[L.sort]); $("filter").replaceChildren(icon("filter"), L.show.length ? `Filter (${L.show.length})` : "Filter"); $("filter").setAttribute("aria-pressed", L.show.length > 0); $("look").replaceChildren(icon(VIEWS[L.look][0]), VIEWS[L.look][1], icon("down"));
+  const show = shown(), dated = !L.trash && !(SMART[L.list] && L.list !== "made") && (L.sort === "new" || L.sort === "old"), out = []; let last = ""; $("items").className = L.look;
+  for (const s of show) { const d = day(s.created); if (dated && d !== last) out.push(el("h4", {}, last = d)); const full = !s.trashed && (L.look === "wave" || opened.has(s.id)), a = full ? item(s) : small(s); if (full) draggable(a.querySelector("h3"), s); out.push(a); }
+  $("items").replaceChildren(...out); if (!show.length) $("items").append(el("p", { className: "empty" }, L.trash ? "The trash is empty." : L.list && !$("search").value && !L.show.length ? "Nothing in this playlist. Drag songs onto its name above, or choose Move to playlist under a song." : S.items.length ? "Nothing matches." : "Nothing here yet. What you make shows up here, ready to play and download.")); drawProgress(); drawWaves();
 }
 function drawWaves() {
   const at = cur ? audio.currentTime / (cur.t.seconds || 1) : 0;
+  for (const a of document.querySelectorAll("article.small")) { const on = cur?.s.id === a._id; a.classList.toggle("on", on); a.querySelector(".count path")?.setAttribute("d", on && !audio.paused ? P.pause : P.play); }
+  for (const b of document.querySelectorAll(".thumb.plays")) { const on = cur?.s.id === b._s.id; b.classList.toggle("cur", on); b.querySelector("path").setAttribute("d", on && !audio.paused ? P.pause : P.play); }
   for (const c of document.querySelectorAll(".take canvas")) { const r = c._r, on = same(r._s, r._t); wave(c, c._p, on ? at : 0, "#ff914d", "#77747d"); r.classList.toggle("cur", !!on); const p = r.querySelector(".pp path"), d = on && !audio.paused ? P.pause : P.play; if (p.getAttribute("d") !== d) p.setAttribute("d", d); }
 }
 
-/* ---------------------------------------------------------------- player */
-const audio = $("audio"); $("play").append(icon("play")); audio.volume = store.get("volume", 1); $("volume").value = audio.volume;
-let until = 0; function play(s, t, at) { until = 0; if (!same(s, t)) { cur = { s, t }; audio.src = url(s, t); $("player").hidden = false; $("p-title").textContent = s.title; $("p-take").textContent = "Version " + t.n; } if (at != null) audio.currentTime = at * t.seconds; audio.play().catch(() => {}); tick(); }
-const toggle = () => audio.paused ? audio.play() : audio.pause(); function unload() { audio.pause(); audio.removeAttribute("src"); cur = null; $("player").hidden = true; }
+/* ---------------------------------------------------------------- player: what's playing, what's next */
+const audio = $("audio"); audio.volume = store.get("volume", 1);
+let until = 0, upNext = [], past = [], context = []; const isIn = (list, [s, t]) => list.findIndex(x => x[0].id === s.id && x[1].n === t.n);
+const pl = () => V.player = { shuffle: false, repeat: "off", ...V.player }, mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function play(s, t, at) { until = 0; if (!same(s, t)) { if (cur) past.push([cur.s, cur.t]); upNext = []; cur = { s, t }; audio.src = url(s, t); $("player").hidden = false; drawPlayer(); heard = false; } if (at != null) audio.currentTime = at * t.seconds; audio.play().catch(() => {}); tick(); }
+function fill(list) { context = list; const i = isIn(list, [cur.s, cur.t]), rest = list.filter((x, n) => n !== i); upNext = pl().shuffle ? mix(rest) : list.slice(i + 1); drawQueue(); }
+function start(s, t, at) { const again = same(s, t); play(s, t, at); if (!again) { const q = shown().filter(x => x.takes[0]?.seconds).map(x => x.id === s.id ? [s, t] : [x, x.takes[0]]); fill(q); } }         // the rest of what's on screen comes after it
+function jump(x, rest) { play(...x); upNext = rest; drawQueue(); }
+const alive = x => S.items.some(s => s.id === x[0].id && !s.trashed);
+function next(byItself) {
+  if (!cur) return; if (byItself && pl().repeat === "one") { audio.currentTime = 0; return audio.play(); } upNext = upNext.filter(alive);
+  if (!upNext.length && pl().repeat === "all") { const all = context.filter(alive); upNext = pl().shuffle ? mix(all) : all; if (upNext.length === 1 && same(...upNext[0])) { audio.currentTime = 0; return audio.play(); } }
+  if (upNext.length) jump(upNext[0], upNext.slice(1)); else if (!byItself) note("That's the end of the queue.");
+}
+function previous() { past = past.filter(alive); if (audio.currentTime > 3 || !past.length) { audio.currentTime = 0; return; } const x = past.pop(), was = [cur.s, cur.t], rest = [was, ...upNext]; jump(x, rest); past.pop(); }
+const toggle = () => audio.paused ? audio.play() : audio.pause(); function unload() { audio.pause(); audio.removeAttribute("src"); cur = null; upNext = []; past = []; $("player").hidden = true; }
 function tick() {
   if (until && audio.currentTime >= until) { until = 0; audio.pause(); }
-  if (cur) { const d = cur.t.seconds, at = audio.currentTime, w = $("wave"); wave(w, cur.t.peaks, at / d, "#1a1110", "#b9602f"); $("time").textContent = `${clock(at)} / ${clock(d)}`; w.setAttribute("aria-valuemax", d); w.setAttribute("aria-valuenow", Math.round(at)); w.setAttribute("aria-valuetext", clock(at)); $("play").querySelector("path").setAttribute("d", audio.paused ? P.play : P.pause); $("play").setAttribute("aria-label", audio.paused ? "Play" : "Pause"); }
+  if (cur) { const d = cur.t.seconds, at = Math.min(d, audio.currentTime), k = $("seek"); k.max = d; k.value = at; k.style.setProperty("--p", at / d * 100 + "%"); k.setAttribute("aria-valuetext", `${clock(at)} of ${clock(d)}`); $("p-at").textContent = clock(at); $("p-end").textContent = clock(d); const b = $("play"); if (b) { b.querySelector("path").setAttribute("d", audio.paused ? P.play : P.pause); b.title = audio.paused ? "Play" : "Pause"; b.setAttribute("aria-label", b.title); } }
   drawWaves();
 }
-for (const e of ["timeupdate", "play", "pause", "seeked", "ended"]) audio.addEventListener(e, tick);
-$("play").onclick = toggle; $("wave").onclick = e => { audio.currentTime = e.offsetX / $("wave").clientWidth * cur.t.seconds; }; $("wave").onkeydown = e => { const d = { ArrowLeft: -5, ArrowRight: 5 }[e.key]; if (d) { e.preventDefault(); audio.currentTime = Math.max(0, audio.currentTime + d); } };
-$("volume").oninput = e => { audio.volume = +e.target.value; store.set("volume", audio.volume); };
+for (const e of ["timeupdate", "play", "pause", "seeked", "ended"]) audio.addEventListener(e, tick); audio.addEventListener("ended", () => { heard = false; next(true); });
+let heard = true; audio.addEventListener("playing", () => { if (heard || !cur || !S.items.some(x => x.id === cur.s.id)) return; heard = true; api(`items/${cur.s.id}/did/played`, "POST").then(poll).catch(() => {}); });       // every time it starts from the top counts as a play
+$("seek").oninput = e => { audio.currentTime = +e.target.value; };
 addEventListener("keydown", e => { if (e.code === "Space" && cur && !e.target.closest("input,textarea,button,a,select,summary,dialog,video")) { e.preventDefault(); toggle(); } }); addEventListener("resize", () => { tick(); refresh(); });
+const coverOf = s => { if (s.kind === "image" && s.takes[0]) return url(s, s.takes[0]); const c = S.items.find(i => i.kind === "image" && !i.trashed && i.takes[0] && i.title === s.title + " cover"); return c && url(c, c.takes[0]); };
+const artwork = s => { const i = el("i", { className: "pic" }); i.style.background = coverOf(s) ? `center/cover url("${coverOf(s)}")` : paint(s.id); return i; };
+function drawPlayer() {
+  if (!cur) return; const { s, t } = cur, m = pl(), on = (pressed, more = {}) => ({ className: "ic " + (more.k || ""), aria: { label: more.label, pressed: !!pressed } });
+  const pic = artwork(s); pic.id = "p-pic"; $("p-pic").replaceWith(pic); $("p-title").textContent = s.title; $("p-take").textContent = [s.takes.length > 1 && `Version ${t.n}`, s.about].filter(Boolean).join(" · ");
+  $("p-main").replaceChildren(
+    ic("shuffle", "Shuffle", () => { m.shuffle = !m.shuffle; V.player = m; saveView(); const i = isIn(context, [s, t]); upNext = m.shuffle ? mix(upNext) : upNext.sort((a, b) => isIn(context, a) - isIn(context, b)).filter(x => i < 0 || isIn(context, x) !== i); drawPlayer(); }, on(m.shuffle, { label: "Shuffle" })),
+    ic("prev", "Previous", previous), ic("play", "Play", toggle, { id: "play", className: "ic big" }), ic("next", "Next", () => next()),
+    ic(m.repeat === "one" ? "one" : "repeat", "Repeat", () => { m.repeat = { off: "all", all: "one", one: "off" }[m.repeat]; V.player = m; saveView(); drawPlayer(); }, on(m.repeat !== "off", { label: { off: "Repeat is off", all: "Repeating the queue", one: "Repeating this song" }[m.repeat] })));
+  for (const b of $("p-main").children) b.title = b.getAttribute("aria-label");
+  $("p-more").replaceChildren(ic("queue", "Queue", e => showQueue(e.currentTarget), { id: "p-queue" }), ...likes(s), ic("talk", "Notes", () => notes(cur.s), { className: "ic" + (s.notes ? " has" : "") }), ic("share", "Share", e => share(e.currentTarget, cur.s, cur.t)), ic("more", "More", e => songMenu(e.currentTarget, cur.s, cur.t)), ic(audio.muted || !audio.volume ? "mute" : "vol", "Volume", e => volume(e.currentTarget), { id: "p-vol" }), ic("info", "Song details", () => details(cur.s, cur.t)));
+  tick(); drawQueue();
+}
+function volume(anchor) {
+  const draw = () => { const n = ic(audio.muted || !audio.volume ? "mute" : "vol", "Volume", e => volume(e.currentTarget), { id: "p-vol" }); $("p-vol").replaceWith(n); store.set("volume", audio.volume); m.textContent = audio.muted ? "Unmute" : "Mute"; };
+  const r = el("input", { type: "range", min: 0, max: 1, step: 0.02, value: audio.volume, aria: { label: "Volume" }, oninput() { audio.volume = +r.value; audio.muted = false; draw(); } }), m = btn(audio.muted ? "Unmute" : "Mute", () => { audio.muted = !audio.muted; draw(); }, { className: "pill" });
+  pop(anchor, el("div", { className: "loud" }, r, m));
+}
+let queueBox = null;
+const queueRow = (x, fn, drop) => el("div", { className: "entry" }, el("button", { type: "button", className: "pick queued", onclick: fn }, artwork(x[0]), el("span", { className: "what" }, el("strong", {}, x[0].title), el("span", {}, [x[0].takes.length > 1 && `Version ${x[1].n}`, x[0].about].filter(Boolean).join(" · ")))), drop && ic("x", `Take ${x[0].title} out of the queue`, drop));
+function drawQueue() {
+  if (!queueBox?.isConnected || !$("pop").matches(":popover-open") || !cur) return;
+  queueBox.replaceChildren(el("div", { className: "row" }, el("h2", {}, "Queue"), ic("x", "Close", shut)), el("h3", {}, "Now playing"), queueRow([cur.s, cur.t], toggle), el("div", { className: "row" }, el("h3", {}, "Next up"), upNext.length > 0 && btn("Clear", () => { upNext = []; drawQueue(); }, { className: "quiet" })),
+    ...(upNext.length ? upNext.slice(0, 100).map((x, i) => queueRow(x, () => jump(x, upNext.slice(i + 1)), () => { upNext = upNext.filter(y => y !== x); drawQueue(); })) : [el("p", {}, "Nothing is next. Add songs with Add to queue in a song's menu.")]));
+}
+function showQueue(anchor) { queueBox = el("div", { className: "queue" }); pop(anchor, queueBox); drawQueue(); pop(anchor, queueBox); }
+function enqueue(s, t, first) { if (!cur) return start(s, t); first ? upNext.unshift([s, t]) : upNext.push([s, t]); if (isIn(context, [s, t]) < 0) context.push([s, t]); note(first ? `${s.title} plays next.` : `Added ${s.title} to the queue.`); drawQueue(); }
+function radio(s, t) {                                // songs in your library that sound alike, by their style words
+  const bag = x => new Set(`${x.settings.styles || ""} ${x.about}`.toLowerCase().match(/[\p{L}\d]{3,}/gu) || []), mine = bag(s), q = S.items.filter(x => x.id !== s.id && !x.trashed && !x.disliked && ["song", "audio"].includes(x.kind) && x.takes[0]?.seconds).map(x => [[...bag(x)].filter(w => mine.has(w)).length + (x.starred ? 0.5 : 0), x]).filter(x => x[0] >= 1).sort((a, b) => b[0] - a[0]).slice(0, 30).map(x => [x[1], x[1].takes[0]]);
+  play(s, t); context = [[s, t], ...q]; upNext = pl().shuffle ? mix(q) : q; drawQueue(); note(q.length ? `Playing ${s.title} and ${q.length} more like it from your library.` : "No other songs in your library share its style yet.");
+}
+
+/* ---------------------------------------------------------------- quick edits: always a new version */
+async function change(s, t, what) { note("Working on it"); try { const { n } = await api(`items/${s.id}/takes/${t.n}/edit`, "POST", what); await poll(); const now = S.items.find(x => x.id === s.id), x = now?.takes.find(x => x.n === n); note(`Saved as version ${n}. The original is still there.`); if (x) start(now, x, 0); } catch (e) { note(""); tell("That didn't work", e.message); } }
+async function changeSection(s, t, what) {
+  const L = t.seconds; let a = 0, b = Math.min(L, what === "crop" ? L : 10); const two = v => Math.round(Math.max(0, Math.min(L, v)) * 10) / 10, c = el("canvas", { className: "region", aria: { label: "The song. Drag to choose a part, or set it below." } });
+  const num = (k, name) => { const i = el("input", { type: "number", className: "field", min: 0, max: Math.ceil(L), step: 0.1, aria: { label: name } }); i.oninput = () => { k ? b = two(+i.value || 0) : a = two(+i.value || 0); paint(); }; return i; }, from = num(0, "From, in seconds"), to = num(1, "To, in seconds");
+  const paint = () => { const w = c.clientWidth, h = c.clientHeight; if (!w) return; wave(c, t.peaks, 0, "", "#77747d"); const g = c.getContext("2d"), x = a / L * w, y = b / L * w; g.fillStyle = "rgb(255 145 77/.3)"; g.fillRect(x, 0, Math.max(2, y - x), h); g.fillStyle = "#ff914d"; g.fillRect(x, 0, 2, h); g.fillRect(y - 2, 0, 2, h); }, show = () => { from.value = two(a); to.value = two(b); paint(); };
+  let anchor = null; const at = e => two(e.offsetX / c.clientWidth * L); c.onpointerdown = e => { anchor = at(e); c.setPointerCapture(e.pointerId); }; c.onpointermove = e => { if (anchor == null) return; const v = at(e); [a, b] = v < anchor ? [v, anchor] : [anchor, v]; show(); }; c.onpointerup = () => { anchor = null; };
+  const p = dialog(true, el("h2", {}, what === "crop" ? `Crop "${s.title}"` : `Remove a section from "${s.title}"`), el("p", {}, what === "crop" ? "Drag over the part to keep. Everything else is left out." : "Drag over the part to take out. The rest is joined together."), c, el("div", { className: "two" }, el("label", {}, "From (seconds)", from), el("label", {}, "To (seconds)", to)), btn([icon("play"), "Hear this part"], () => { play(s, t, a / L); until = b; }, { className: "pill hear" }), ends(what === "crop" ? "Crop" : "Remove"));
+  requestAnimationFrame(show); const ok = await p === "ok"; if (until) { until = 0; audio.pause(); } if (ok) change(s, t, { do: what, start: a, end: b });
+}
+async function changeSpeed(s, t) {
+  const v = el("output", { className: "val" }, "100%"), r = el("input", { type: "range", min: 50, max: 200, step: 5, value: 100, className: "wide-range", aria: { label: "Speed" } }), k = el("input", { type: "checkbox", checked: true }), len = el("p", {}); const show = () => { v.textContent = r.value + "%"; len.textContent = `It will be ${clock(t.seconds / r.value * 100)} long.`; }; r.oninput = show; show();
+  if (await dialog(false, el("h2", {}, `Change the speed of "${s.title}"`), el("div", { className: "row" }, r, v), len, el("label", { className: "check" }, k, el("span", {}, "Keep the pitch", el("small", {}, "Off: higher when faster and lower when slower, like a record."))), ends("Change speed")) === "ok" && +r.value !== 100) change(s, t, { do: "speed", speed: +r.value, keep_pitch: k.checked });
+}
+async function changeFade(s, t, what) {
+  const max = Math.min(60, Math.floor(t.seconds)) || 1, i = el("input", { type: "number", className: "field", min: 0.5, max, step: 0.5, value: Math.min(what === "fade_in" ? 3 : 6, max), required: true, aria: { label: "Seconds" } });
+  if (await dialog(false, el("h2", {}, what === "fade_in" ? "Fade in" : "Fade out"), el("label", {}, "How many seconds?", i), ends(what === "fade_in" ? "Fade in" : "Fade out")) === "ok") change(s, t, { do: what, seconds: +i.value });
+}
+
+/* ---------------------------------------------------------------- stems and MIDI */
+const PAINT = { lead: "#a81c60", backing: "#c2500a", drums: "#8f7a00", bass: "#0a8f3d", guitar: "#0b5fc4", piano: "#5a35d6", percussion: "#7d8f00", strings: "#3f6fd6", synth: "#a63bd0", brass: "#b3541e", woodwinds: "#1b8a86", fx: "#6b6b78", other: "#56606e" };
+let watching = null;
+async function openStems(s0, t0) {
+  const id = s0.id, n = t0.n, where = `items/${id}/takes/${n}/stems`, ready = S.setup.engines.ace.installed; let mode = "auto", one = "lead", many = [], problem = "", busy = "", solo = "", muted = new Set(), known = new Set(), at = {}, seen = "";
+  let ctx = null, nodes = [], buffers = {}, playing = false, began = 0, from = 0; const box = el("div", { className: "stems" }), item = () => S.items.find(x => x.id === id), take = () => item()?.takes.find(x => x.n === n), L = t0.seconds;
+  const parts = () => take()?.stems?.parts || [], keys = () => [...new Set(parts().map(p => p.key))], chosen = () => keys().map(k => { const all = parts().filter(p => p.key === k); return all.find(p => p.v === at[k]) || all.at(-1); });
+  const label = k => k.startsWith("not-") ? `Everything but ${label(k.slice(4))}` : S.parts[k] || S.redrawn[k], now = () => playing ? Math.min(L, from + Math.max(0, ctx.currentTime - began)) : from;
+  // all parts play in step with each other
+  const loud = () => { for (const x of nodes) x.gain.gain.value = solo ? +(x.key === solo) : +(x.key !== "mix" && !muted.has(x.key)); };
+  const halt = () => { from = now(); playing = false; for (const x of nodes) { x.node.onended = null; try { x.node.stop(); } catch {} } nodes = []; };
+  async function go(pos = from >= L - 0.05 ? 0 : from) {
+    halt(); from = pos; audio.pause(); ctx ??= new AudioContext(); await ctx.resume(); const want = [["mix", `/api/items/${id}/takes/${n}/file`], ...chosen().map(p => [p.key, `/api/${where}/${p.id}/play`])];
+    if (want.some(w => !buffers[w[1]])) { busy = "Loading the parts"; draw(); try { await Promise.all(want.map(async w => { buffers[w[1]] ??= await ctx.decodeAudioData(await (await fetch(w[1])).arrayBuffer()); })); } catch { problem = "The parts couldn't be loaded."; } busy = ""; if (!box.isConnected) return; if (problem) return draw(); }
+    if (!chosen().length) solo = "mix"; began = ctx.currentTime + 0.08; nodes = want.map(([key, u]) => { const node = ctx.createBufferSource(), gain = ctx.createGain(); node.buffer = buffers[u]; node.connect(gain).connect(ctx.destination); node.start(began, Math.min(from, node.buffer.duration)); return { key, node, gain }; });
+    loud(); playing = true; draw(); frame();
+  }
+  const restart = () => playing ? go(now()) : draw();
+  function frame() { if (!box.isConnected) return halt(); const p = now(); if (playing && p >= L) { halt(); from = 0; draw(); return; } for (const c of box.querySelectorAll("canvas")) wave(c, c._p, p / L, "rgb(0 0 0/.72)", "rgb(0 0 0/.38)"); const k = box.querySelector(".when"); if (k) k.textContent = `${clock(p)} / ${clock(L)}`; if (playing) requestAnimationFrame(frame); }
+  async function fetchFile(url, what) { problem = ""; busy = what; draw(); try { const r = await fetch("/api/" + url); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "The file couldn't be made."); const name = /filename\*?=(?:utf-8'')?"?([^";]+)/i.exec(r.headers.get("content-disposition") || "")?.[1] || "download", u = URL.createObjectURL(await r.blob()), a = el("a", { href: u, download: decodeURIComponent(name) }); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); } catch (e) { problem = e.message; } busy = ""; if (box.isConnected) draw(); }
+  const kinds = (anchor, link) => pop(anchor, ...[["mp3", "MP3 audio", "Small files, fast download"], ["wav", "WAV audio", "Large files, best quality"], ["mid", "MIDI", "Notes for your own instruments. Takes a little longer"]].filter(k => k[0] !== "mp3" || S.ffmpeg).map(([k, name, about]) => el("div", { className: "entry" }, el("button", { type: "button", className: "pick", onclick() { shut(); fetchFile(link(k), k === "mid" ? "Writing the MIDI" : "Getting the file ready"); } }, el("strong", {}, name), el("span", {}, about)))));
+  const extract = async () => { problem = ""; const want = mode === "auto" ? [] : mode === "mix" ? [one] : many; try { await api(where, "POST", { want, rest: mode === "mix" }); at = {}; await poll(); } catch (e) { problem = e.message; } draw(); };
+  const row = (key, name, peaks, color, ...tools) => { const c = el("canvas", { onclick: e => go(e.offsetX / c.clientWidth * L), aria: { label: `${name}. Click to play from there` } }); c._p = peaks; c.style.background = color; const mute = key !== "mix" && btn(icon(muted.has(key) ? "mute" : "vol"), () => { muted.has(key) ? muted.delete(key) : muted.add(key); loud(); draw(); }, { className: "mute", title: muted.has(key) ? `Turn ${name} on` : `Mute ${name}`, aria: { label: `Mute ${name}`, pressed: muted.has(key) } }); if (mute && !muted.has(key)) mute.style.background = color;
+    return el("div", { className: "stem" + ((solo ? solo !== key : muted.has(key) || key === "mix" && playing) ? " quiet-row" : "") }, el("div", { className: "row" }, el("strong", {}, name), ...tools), el("div", { className: "lane" }, el("div", { className: "keys" }, mute, btn("S", () => { solo = solo === key ? "" : key; loud(); draw(); }, { className: "solo", title: `Hear only ${name}`, aria: { label: `Solo ${name}`, pressed: solo === key } })), c)); };
+  function draw() {
+    const s = item(), t = take(); if (!s || !t) return $("dialog").close(); const st = t.stems || {}, working = busyNow(st), list = chosen(), scroll = box.querySelector(".tracks")?.scrollTop || 0; seen = JSON.stringify([st.status, parts().map(p => [p.id, p.like])]);
+    for (const p of list) if (!known.has(p.key)) { known.add(p.key); if (p.key.startsWith("not-")) muted.add(p.key); }        // together with the other parts it would sound twice
+    const pickOne = btn([label(one), icon("down")], e => chooser(e.currentTarget, { list: () => Object.entries(S.parts).map(([k, title]) => ({ k, title, text: "" })), empty: "", pick: x => { one = x.k; draw(); } }), { className: "pill" });
+    const pickMany = btn([icon("plus"), "Add instrument"], e => chooser(e.currentTarget, { list: () => Object.entries({ ...S.parts, ...S.redrawn }).filter(([k]) => !many.includes(k)).map(([k, title]) => ({ k, title, text: S.redrawn[k] ? ready ? "Played again by the Fast engine" : "Needs the Fast engine" : "" })), empty: "That's all of them.", find: "Search for an instrument", pick: x => { if (S.redrawn[x.k] && !ready) { problem = `${x.title} needs the Fast engine. Install it from the Songs page first.`; return draw(); } problem = ""; many.push(x.k); draw(); } }), { className: "pill" });
+    const how = { auto: el("p", {}, `Finds up to ${Object.keys(S.parts).length} parts: ${Object.values(S.parts).join(", ")}.`), mix: el("div", { className: "chips wrap" }, pickOne, el("span", {}, "+"), el("span", { className: "chip in" }, `Everything but ${label(one)}`)), more: el("div", { className: "chips wrap" }, many.map(k => btn([label(k), icon("x")], () => { many = many.filter(y => y !== k); draw(); }, { className: "chip", title: `Take out ${label(k)}` })), pickMany) }[mode];
+    box.replaceChildren(el("div", { className: "row" }, el("h2", {}, "Extract Stems and MIDI"), ic("x", "Close", () => $("dialog").close())),
+      el("div", { className: "well" }, el("div", { className: "row" }, artwork(s), el("div", { className: "what" }, el("strong", {}, s.title), el("span", {}, s.about))), row("mix", "Full Song", t.peaks, "#6c6a73"),
+        el("div", { className: "ways" }, [["auto", "Auto split"], ["mix", "Split from mix"], ["more", "Advanced split"]].map(([k, name]) => btn(name, () => { mode = k; problem = ""; draw(); }, { aria: { pressed: mode === k } }))),
+        el("div", { className: "row" }, how, working ? btn("Stop", () => act(() => api(where + "/stop", "POST")), { className: "pill" }) : btn("Extract", extract, { className: "extract", disabled: !S.can_split && !(mode === "more" && many.length && many.every(k => S.redrawn[k])) || mode === "more" && !many.length })),
+        mode === "more" && many.some(k => S.redrawn[k]) && el("p", {}, "Percussion, strings, synth, brass, woodwinds and effects are played again by the Fast engine while it listens to the song. They can differ from the original."),
+        working ? progress(s, t, "split") : !S.can_split ? el("p", { className: "msg" }, "Stem splitting is installed together with the first song engine. Install Fast, Composer or Classic first.") : list.length > 0 && el("p", {}, "This song already has stems. Extracting again adds new versions and keeps these."),
+        (problem || st.status === "failed" && st.message) && el("p", { className: "msg" }, problem || st.message)),
+      list.length > 0 && el("div", { className: "well tracks" }, list.map(p => { const all = parts().filter(x => x.key === p.key); return row(p.key, p.name, p.peaks, PAINT[p.key] || "#4d5560",
+        all.length > 1 && el("div", { className: "seg" }, all.map(x => btn(String(x.v), () => { at[p.key] = x.v; restart(); }, { title: `Version ${x.v}`, aria: { pressed: x === p } }))), el("span", { className: "push" }),
+        ...[[1, "Like"], [-1, "Dislike"]].map(([v, name]) => ic("up", `${name} ${p.name}`, () => act(async () => { await api(`${where}/${p.id}`, "PATCH", { like: p.like === v ? 0 : v }); }), { className: `ic star ${v < 0 ? "disliked" : ""}`, aria: { label: `${name} ${p.name}`, pressed: p.like === v } })),
+        ic("get", `Download ${p.name}`, e => kinds(e.currentTarget, k => `${where}/${p.id}/${k}`)),
+        !p.redrawn && !p.key.startsWith("not-") && ic("dots", `More for ${p.name}`, e => pop(e.currentTarget, action("mute", `Get the mix without ${p.name}`, () => fetchFile(`${where}/${p.id}/without`, "Making the mix"))))); })) || "",
+      el("div", { className: "row foot" }, ic(playing ? "pause" : "play", playing ? "Pause" : "Play the parts together", () => { if (playing) { halt(); draw(); } else go(); }, { className: "ic big" }), el("span", { className: "when" }), el("span", { className: "sub push" }, busy), list.length > 0 && btn(["Download all", icon("down")], e => kinds(e.currentTarget, k => `items/${id}/takes/${n}/parts/${k}?ids=${chosen().map(p => p.id).join(",")}`), { className: "pill" })));
+    const l = box.querySelector(".tracks"); if (l) l.scrollTop = scroll; drawProgress(); requestAnimationFrame(frame);
+  }
+  const closed = dialog(true, box); draw(); watching = () => { const st = take()?.stems || {}; if (JSON.stringify([st.status, parts().map(p => [p.id, p.like])]) !== seen) { if (playing) restart(); else draw(); } };
+  await closed; watching = null; halt(); ctx?.close(); buffers = {};
+}
+
+/* ---------------------------------------------------------------- one song: menu, share, notes, details, trash */
+async function notes(s) { const i = el("textarea", { className: "field notes", value: s.notes || "", maxLength: 8000, placeholder: "What works, what to fix, who it's for", aria: { label: "Notes" } }), p = dialog(false, el("h2", {}, `Notes on "${s.title}"`), i, ends("Save notes")); i.focus(); if (await p === "ok") act(async () => { await api("items/" + s.id, "PATCH", { notes: i.value.trim() }); note("Notes saved."); }); }
+function details(s, t) {
+  const x = s.settings, rows = [["Made", new Date(s.created * 1000).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })], ["Engine", ENGINE[s.engine]], ["Playlist", s.workspace], ["Length", t?.seconds && clock(t.seconds)], ["Version", s.takes.length > 1 && t && `${t.n} of ${s.takes.length}`], ["Style", x.styles || x.sound || x.prompt || x.tone], ["Left out", x.exclude], ["Tempo", x.bpm && `${x.bpm} BPM`], ["Key", x.key], ["Played", `${s.plays || 0} ${s.plays === 1 ? "time" : "times"}`], ["Last played", s.played && new Date(s.played * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })], ["Edit", t?.how], ["Seed", t?.seed]].filter(r => r[1] || (r[0] === "Seed" && r[1] === 0));
+  dialog(false, el("div", { className: "row" }, artwork(s), el("h2", {}, s.title)), el("dl", {}, rows.map(([k, v]) => [el("dt", {}, k), el("dd", {}, String(v))])), ...(x.lyrics || x.script ? [el("pre", {}, x.lyrics || x.script)] : []), ...(s.notes ? [el("h3", {}, "Notes"), el("pre", {}, s.notes)] : []), ends("Close", ""));
+}
+const words1 = s => [s.title, s.settings.styles, s.settings.lyrics || s.settings.script].filter(Boolean).join("\n\n");
+function share(anchor, s, t) {
+  const kind = S.ffmpeg ? "mp3" : "wav", type = kind === "mp3" ? "audio/mpeg" : "audio/wav"; let can = false; try { can = navigator.canShare?.({ files: [new File(["x"], "x." + kind, { type })] }); } catch {}
+  const send = async () => { note("Getting the file ready"); try { const r = await fetch(dl(s, t, kind) + "?sharing=true"); if (!r.ok) throw new Error("The file couldn't be made."); const data = { title: s.title, files: [new File([await r.blob()], `${s.title.replace(/[^\p{L}\d ._-]/gu, "") || "song"}.${kind}`, { type })] }; note(""); const did = () => api(`items/${s.id}/did/shared`, "POST").catch(() => {}); try { await navigator.share(data); did(); } catch (e) { if (e.name === "NotAllowedError" && await ask("Ready to share", `"${s.title}" is ready.`, "Share it")) { await navigator.share(data); did(); } else if (e.name !== "AbortError" && e.name !== "NotAllowedError") throw e; } } catch (e) { if (e.name !== "AbortError") tell("That didn't work", e.message); } };
+  pop(anchor, el("p", {}, "Your songs are private, so there's no public link. Send the song itself."), can && action("share", `Send the ${kind.toUpperCase()} to an app or person`, send), grab("get", `Download the ${kind.toUpperCase()} to send`, dl(s, t, kind) + "?sharing=true", () => api(`items/${s.id}/did/shared`, "POST").catch(() => {})), action("file", "Copy the title, style and words", async () => { try { await navigator.clipboard.writeText(words1(s)); note("Copied."); } catch { tell("That didn't work", "Your browser didn't allow copying."); } }));
+}
+const grab = (i, name, href, fn) => el("a", { className: "do", href, download: "", onclick: () => { fn?.(); setTimeout(shut); } }, icon(i), name);
+function trash(list) { act(async () => { for (const s of list) await api("items/" + s.id, "PATCH", { trashed: true }); list.forEach(s => picked.delete(s.id)); note(`Moved ${list.length === 1 ? list[0].title : many(list.length)} to the trash.`); }); }
+async function destroy(list) { if (await ask(list.length === 1 ? `Delete "${list[0].title}" forever?` : `Delete ${many(list.length)} forever?`, "Every version and everything made from it is deleted from this computer. This can't be undone.", "Delete forever")) act(async () => { for (const s of list) await api("items/" + s.id, "DELETE"); }); }
+function songMenu(anchor, s, t) {
+  const sound = !!t?.seconds, can = ["song", "audio"].includes(s.kind) && sound, f = t?.finish || {}, from = s.settings.source && sourceOf(s.settings.source), page = s.settings.mode ? "remake" : s.kind, top = () => songMenu(anchor, s, t);
+  const more = (i, name, ...kids) => { kids = kids.filter(Boolean); return kids.some(k => k.tagName !== "HR") && btn([icon(i), el("span", {}, name), icon("side")], () => pop(anchor, btn([icon("side"), name], top, { className: "do back" }), ...kids), { className: "do tick" }); }, line = () => el("hr");
+  const remake = mode => { goRemake(s, t); D.remake.mode = mode; touched(); draw(); }, music = sound && s.kind !== "speech";
+  pop(anchor, ...[
+    s.takes.length > 1 && more("note", `Version ${t.n} of ${s.takes.length}`, ...s.takes.map(x => btn([icon(x === t ? "check" : "note"), `Version ${x.n}${x.how ? `: ${x.how}` : ""}`], () => songMenu(anchor, s, x), { className: "do" }))),
+    more("again", "Remake", sound && s.kind !== "speech" && action("again", "Remake this", () => goRemake(s, t)), page in DEFAULTS && Object.keys(s.settings).length > 0 && action("note", "Use its settings again", async () => { if (await ask("Replace what's on the page?", `The page will be filled with everything used for "${s.title}".`, "Replace")) reuse(s); }), from && action("play", "Compare with the original", () => compare(s, t, from))),
+    more("pen", "Edit", music && action("words", "Edit lyrics", () => { remake("cover"); $("lyrics")?.focus(); }), music && action("longer", "Extend", () => remake("extend")), sound && action("cut", "Crop", () => changeSection(s, t, "crop")), sound && action("cut", "Remove section", () => changeSection(s, t, "remove")), sound && action("flip", "Reverse", () => change(s, t, { do: "reverse" })), sound && action("speed", "Adjust speed", () => changeSpeed(s, t)), sound && action("fadein", "Fade in", () => changeFade(s, t, "fade_in")), sound && action("fadeout", "Fade out", () => changeFade(s, t, "fade_out")), music && action("swap", "Replace section", () => remake("section")), music && action("stems", "Get stems and MIDI", () => openStems(s, t)), can && !busyNow(f) && action("wand", "Remaster", () => act(async () => { await api(`items/${s.id}/takes/${t.n}/finish`, "POST", { split: false, midi: false, master: true }); note("Remastering. It will be under Download, Master."); })), line(),
+      action("pen", "Rename", async () => { const n = await askName("Rename", s.title, "Save", 120); if (n && n !== s.title) act(() => api("items/" + s.id, "PATCH", { title: n })); }), t?.score && action("note", "Edit score", () => editScore(s, t)), can && !busyNow(f) && action("wand", f.status === "done" ? "Finish again" : "Finish", () => finish(s, t))),
+    line(), sound && btn([icon("share"), "Share"], () => share(anchor, s, t), { className: "do" }),
+    can && more("pic", "Create visual", action("pic", "Cover art", () => coverArt(s)), action("play", "Music video", () => musicVideo(s, t))),
+    t && more("get", "Download", ...(sound ? [grab("get", "WAV", dl(s, t, "wav")), S.ffmpeg && grab("get", "MP3", dl(s, t, "mp3")), f.master && grab("get", "Master", dl(s, t, "master")), f.zip && grab("get", f.split ? "Stems and MIDI" : "Finished track", dl(s, t, "zip")), t.score && grab("get", "Score MIDI", dl(s, t, "mid"))] : [grab("get", s.kind === "video" ? "MP4" : "PNG", dl(s, t, s.kind === "video" ? "mp4" : "png"))])),
+    action("talk", s.notes ? "Edit notes" : "Add notes", () => notes(s)), action("info", s.kind === "song" ? "Song details" : "Details", () => details(s, t)), lib().look !== "wave" && !opened.has(s.id) && action("big", "Show all its controls", () => { opened.add(s.id); drawItems(); }),
+    line(), sound && action("play", "Play next", () => enqueue(s, t, true)), sound && action("queue", "Add to queue", () => enqueue(s, t)), btn([icon("plus"), "Add to playlist"], () => moveMenu(anchor, [s.id]), { className: "do" }), sound && btn([icon("album"), "Add to album"], () => moveMenu(anchor, [s.id], true), { className: "do" }), can && action("radio", "Song radio", () => radio(s, t)),
+    line(), action("trash", "Move to trash", () => trash([s])),
+  ].filter(Boolean));
+}
+$("bin").append(icon("trash")); $("bin").onclick = () => { picked.clear(); setLib({ trash: !lib().trash }); };
 
 /* ---------------------------------------------------------------- finish, about, quit */
 async function finish(s, t) {
@@ -500,21 +772,38 @@ async function finish(s, t) {
   if (await dialog(false, el("h2", {}, `Finish "${s.title}"`), el("p", {}, "It's cleaned up first, then:"), split, midi, master, opt("Cleanup strength", "", r, v), ends("Finish it")) === "ok") act(() => api(`items/${s.id}/takes/${t.n}/finish`, "POST", { split: on(split), midi: on(midi), master: on(master), strength: +r.value }));
 }
 let gone = false;
-$("menu").append(icon("dots")); $("menu").onclick = e => pop(e.currentTarget, action("info", "About", () => { const pre = el("pre"); const d = el("details", {}, el("summary", {}, "Open source licenses"), pre); d.ontoggle = async () => { if (!pre.textContent) pre.textContent = (await api("licenses")).text; }; dialog(false, el("h2", {}, "Hyphenated Music Studio"), el("p", {}, `Version ${S.version}. ${S.hosted ? "Runs on your own server." : "Runs on this computer only."}`), el("p", {}, "Everything is saved in ", el("code", {}, S.folder)), d, ends("Close", "")); }), S.hosted ? action("pause", "Sign out", async () => { gone = true; unload(); await api("logout", "POST").catch(() => {}); location.replace("/login"); }) : action("pause", "Quit", async () => {
+const aboutProgram = () => { const pre = el("pre"); const d = el("details", {}, el("summary", {}, "Open source licenses"), pre); d.ontoggle = async () => { if (!pre.textContent) pre.textContent = (await api("licenses")).text; }; dialog(false, el("h2", {}, "Hyphenated Music Studio"), el("p", {}, `Version ${S.version}. ${S.hosted ? "Runs on your own server." : "Runs on this computer only."}`), el("p", {}, "Everything is saved in ", el("code", {}, S.folder)), d, ends("Close", "")); };
+const signOut = async () => { gone = true; unload(); await api("logout", "POST").catch(() => {}); location.replace("/login"); };
+const quit = async () => {
   if (!await ask("Quit Hyphenated Music Studio?", S.now || S.setup?.installing ? "Work in progress will stop. Finished work is safe." : "Everything is saved. Open it again from the desktop icon.", "Quit")) return;
   gone = true; unload(); await api("quit", "POST").catch(() => {}); window.close(); document.querySelector("main").replaceChildren(el("p", { className: "empty" }, "The program has closed. You can close this window."));
-}));
-for (const i of ["search", "kind", "space"]) $(i).oninput = drawItems; $("stars").onclick = () => { onlyStars = !onlyStars; $("stars").setAttribute("aria-pressed", onlyStars); drawItems(); };
+};
+
+/* ---------------------------------------------------------------- the menu on the left, and you */
+const goPage = x => { V.page = x; saveView(); draw(); drawItems(); };
+const NEWS = ["A chart shows how far each engine's download is and how long it still takes. Pick several and they install one after another.", "Edit, stems and MIDI are in every song's menu, and every play is counted.", "Your library has its own page, with playlists and albums.", "Liked Songs, Recently Played, Downloaded and the others fill themselves.", "Like or dislike a song, then sort and filter by it.", "A new player: queue, shuffle, repeat, notes, share and song radio.", "Songs go to a trash first, so you can bring them back.", "Your settings are kept when you update, and engines only download what changed.", "The Fast engine stays loaded after a song, so the next one starts sooner."];
+const helpPage = () => dialog(false, el("h2", {}, "Help"), el("dl", {}, [["Make a song", "Create, Songs. Type a style and words, or start from an idea. Then press Create songs."], ["Remake a song", "Choose Remake under any song, or add your own recording."], ["First time", "Each kind of engine is installed once from its own tab. After that it works offline."], ["It ran out of memory", "Close games and other heavy programs, choose 1 version and a shorter song."], ["Update the program", "Download the ZIP again and open INSTALL HYPHENATED MUSIC STUDIO. Everything you made and downloaded stays."]].map(([k, v]) => [el("dt", {}, k), el("dd", {}, v)])), ends("Close", ""));
+const myTaste = () => { const t = taste(), n = S.items.filter(s => s.starred && !s.trashed).length; dialog(false, el("h2", {}, "My taste"), el("p", {}, t.length ? `From the ${many(n)} you liked, these styles come up most:` : "Like some songs and the styles you like most show up here."), t.length ? el("div", { className: "chips wrap" }, t.map(x => el("span", { className: "chip in" }, x))) : "", el("p", {}, "Turn on Personalize under Songs to add them to new songs."), ends("Close", "")); };
+function drawRail() {
+  if (!["create", "library"].includes(V.page)) V.page = "create"; document.body.dataset.page = V.page;
+  const place = (k, i, name) => btn([icon(i), el("span", {}, name)], () => { if (k === "library") { $("search").value = ""; Object.assign(lib(), { list: "", trash: false }); } goPage(k); }, { className: "place", title: name, aria: { current: V.page === k ? "page" : "false" } });
+  $("places").replaceChildren(place("create", "song", "Create"), place("library", "shelf", "Library"));
+  const me = el("i", { className: "disc" }); me.style.background = paint(V.name || "You");
+  $("me").replaceChildren(btn([me, el("span", {}, V.name || "You"), icon("dots")], e => pop(e.currentTarget, action("pen", "Edit your name", async () => { const n = await askName("Your name", V.name || "", "Save", 40); if (n) { V.name = n; saveView(); drawRail(); drawItems(); } }), action("up", "My taste", myTaste), action("shelf", "My library", () => { Object.assign(lib(), { list: "", trash: false }); goPage("library"); }), S.hosted ? action("pause", "Sign out", signOut) : action("pause", "Quit", quit)), { className: "place", title: "You" }),
+    btn([icon("dots"), el("span", {}, "More")], e => pop(e.currentTarget, action("star", "What's new?", () => dialog(false, el("h2", {}, `New in version ${S.version}`), el("ul", {}, NEWS.map(x => el("li", {}, x))), ends("Close", ""))), action("talk", "Help", helpPage), action("info", "About", aboutProgram)), { className: "place", id: "more", title: "More" }));
+}
+$("add").append(icon("plus"), "Upload audio"); $("add").onclick = () => upload("audio/*");
+$("search").oninput = drawItems;
 
 /* ---------------------------------------------------------------- keep up with the server */
 let timer, first = true;
 async function poll() {
   clearTimeout(timer); if (gone) return;
   try {
-    const d = await api("state?rev=" + (S.rev || 0)); if (!d.items) d.items = S.items; const fresh = d.rev !== S.rev, had = JSON.stringify([S.now?.song, S.setup?.installing]); S = d;
-    if (first) { first = false; draw(); } else { drawSetup(); if (had !== JSON.stringify([S.now?.song, S.setup.installing])) drawBar(); }
-    helped(); fresh ? drawItems() : drawProgress(); if ($("note").textContent.startsWith("Lost")) note("");
-  } catch (e) { if (e instanceof TypeError && !/fetch|network/i.test(e.message)) console.error(e); note("Lost contact with the program. Start it again from the desktop icon.", true); }
+    const d = await api("state?rev=" + (S.rev || 0)); if (!d.items) d.items = S.items; const fresh = d.rev !== S.rev, had = JSON.stringify([S.now?.song, S.setup?.installing]); S = d; if (fresh && cur) { const now = S.items.find(x => x.id === cur.s.id); if (!now || now.trashed) unload(); else { cur.s = now; drawPlayer(); } }
+    if (first) { await loadSettings(); first = false; draw(); } else { drawSetup(); if (had !== JSON.stringify([S.now?.song, S.setup.installing])) drawBar(); }
+    helped(); fresh ? drawItems() : drawProgress(); if (fresh) watching?.(); if (/^The studio (isn|can)/.test($("note").textContent)) note("");
+  } catch (e) { if (e instanceof TypeError && !/fetch|network/i.test(e.message)) console.error(e); note(S.hosted ? "The studio can't be reached right now. This page keeps trying." : "The studio isn't running anymore. Open it again with its desktop icon, and leave its black window open while you work. Your finished songs are safe.", true); }
   clearTimeout(timer); timer = setTimeout(poll, S.now || S.setup?.installing ? 1000 : 3000);
 }
 poll();

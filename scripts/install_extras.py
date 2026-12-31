@@ -195,25 +195,39 @@ def step_acestep(args) -> str:
 
 
 def studio_engine(key: str, args) -> str:
-    """One engine for Hyphenated Music Studio, with its models, so it never needs the internet again."""
+    """One engine for Hyphenated Music Studio, with its models, so it never needs the internet again. For an engine that's
+    there already, only what this version of the program changed: its packages, a model, or nothing."""
     e = STUDIO[key]
     if e.terms and not args.accept_terms:
         raise RuntimeError(f"{e.terms} If you accept that, run this again with --accept-terms.")
     e.dir.mkdir(parents=True, exist_ok=True)
     from stemforge.musicstudio.engine import READY
+    had, wants = e.has(), e.wants()
+    if had == wants:
+        return "already up to date"
+    models = {k: v for k, v in e.models.items() if had.get("models", {}).get(k) != wants["models"][k]}
     (e.dir / READY).unlink(missing_ok=True)
+    if had:                              # so that an update that's cut off continues with only this
+        (e.dir / "before.json").write_text(json.dumps(had), encoding="utf-8")
+    elif (e.dir / "before.json").is_file():
+        had = json.loads((e.dir / "before.json").read_text(encoding="utf-8"))
+        models = {k: v for k, v in e.models.items() if had["models"].get(k) != wants["models"][k]}
     have = sum(p.stat().st_size for p in e.dir.rglob("*") if p.is_file())
     need, free = max(3e9, (e.gb + 3) * 1e9 - have), shutil.disk_usage(e.dir).free
     if free < need:
         raise RuntimeError(f"not enough disk space: about {need / 1e9:.0f} GB is needed, {free / 1e9:.0f} GB is free")
-    vpy = _engine_env(e.dir, e.python, e.packages, args, e.torch, "cu128", no_deps=e.no_deps)
+    if had.get("packages") == wants["packages"]:
+        vpy = e.dir / ".venv" / ("Scripts/python.exe" if WIN else "bin/python")
+    else:
+        vpy = _engine_env(e.dir, e.python, e.packages, args, e.torch, "cu128", no_deps=e.no_deps)
     _check(vpy, e.check)
-    for folder, (repo, revision, files) in e.models.items():
+    for folder, (repo, revision, files) in models.items():         # files that stayed the same aren't downloaded again
         say(f"downloading {repo}")
         run([vpy, "-c", "import json, sys; from huggingface_hub import snapshot_download as get; "
              "get(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3], allow_patterns=json.loads(sys.argv[4]))",
              repo, revision, e.model_dir / folder, json.dumps(files)])
-    (e.dir / READY).write_text(json.dumps({k: v[1] for k, v in e.models.items()}), encoding="utf-8")
+    (e.dir / READY).write_text(json.dumps(wants), encoding="utf-8")
+    (e.dir / "before.json").unlink(missing_ok=True)
     return f"installed in {e.dir}"
 
 
@@ -223,9 +237,18 @@ def step_splitmodel(args) -> str:
         raise RuntimeError("stem splitting isn't installed")
     d = Path(os.environ.get("HYPHENATED_SEPARATION", ROOT / "models" / "separation"))
     d.mkdir(parents=True, exist_ok=True)
-    run([PY, "-c", "import sys; from audio_separator.separator import Separator as S; "
-         "S(model_file_dir=sys.argv[1]).load_model(model_filename=sys.argv[2])", d, "htdemucs_ft.yaml"])
-    return "stem-splitting model downloaded"
+    from stemforge.musicstudio.stems import KARAOKE
+    from stemforge.separate import SPLIT_MODELS
+    failed = []
+    for model in [SPLIT_MODELS["standard"], SPLIT_MODELS["best"], KARAOKE]:            # the ones that are there are kept
+        try:
+            run([PY, "-c", "import sys; from audio_separator.separator import Separator as S; "
+                 "S(model_file_dir=sys.argv[1]).load_model(model_filename=sys.argv[2])", d, model])
+        except Exception as e:
+            if model == SPLIT_MODELS["standard"]:
+                raise
+            failed.append(f"{model} ({e})")
+    return "stem-splitting models downloaded" + (f", except {', '.join(failed)}: fetched when first used" if failed else "")
 
 
 # ---------------------------------------------------------------- AI restoration tools

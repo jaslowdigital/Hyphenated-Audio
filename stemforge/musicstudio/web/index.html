@@ -9,12 +9,12 @@
 </head>
 <body>
 <main>
+  <nav id="rail" aria-label="Main">
+    <div class="brand"><img src="/assets/logo.png" alt="" width="38" height="38"><h1>Hyphenated Music Studio</h1></div>
+    <div id="places"></div>
+    <div id="me"></div>
+  </nav>
   <section id="create" aria-label="Create">
-    <header>
-      <img src="/assets/logo.png" alt="" width="38" height="38">
-      <h1>Hyphenated Music Studio</h1>
-      <button id="menu" class="ic" type="button" aria-label="About and quit" title="About and quit"></button>
-    </header>
     <nav id="tabs" role="tablist" aria-label="What to make"></nav>
     <div id="bar"></div>
     <div id="panel"></div>
@@ -26,22 +26,29 @@
 
   <section id="library" aria-label="Your library">
     <div class="row">
-      <h2>Library</h2>
+      <h2 id="where">Library</h2>
       <input id="search" type="search" placeholder="Search" aria-label="Search your library">
-      <select id="kind" aria-label="Show"></select>
-      <select id="space" aria-label="Workspace"></select>
-      <button id="stars" class="pill" type="button" aria-pressed="false">Favorites</button>
+      <button id="sort" class="pill" type="button"></button>
+      <button id="filter" class="pill" type="button"></button>
+      <button id="look" class="pill" type="button"></button>
+      <button id="add" class="pill" type="button"></button>
+      <button id="bin" class="ic" type="button" aria-label="Trash" title="Trash"></button>
     </div>
+    <nav id="lists" aria-label="Playlists"></nav>
+    <div id="home" hidden></div>
+    <div id="list-head"></div>
+    <div id="picked" hidden></div>
     <div id="items"></div>
   </section>
 </main>
 
 <footer id="player" hidden>
-  <button id="play" type="button" aria-label="Play"></button>
-  <div class="what"><strong id="p-title"></strong><span id="p-take"></span></div>
-  <canvas id="wave" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0"></canvas>
-  <span id="time"></span>
-  <label class="vol">Volume <input id="volume" type="range" min="0" max="1" step="0.02" value="1"></label>
+  <div class="who"><i id="p-pic"></i><div class="what"><strong id="p-title"></strong><span id="p-take"></span></div></div>
+  <div class="deck">
+    <div id="p-main"></div>
+    <div class="track"><span id="p-at"></span><input id="seek" type="range" min="0" step="0.1" aria-label="Position"><span id="p-end"></span></div>
+  </div>
+  <div id="p-more"></div>
   <audio id="audio" preload="metadata"></audio>
 </footer>
 

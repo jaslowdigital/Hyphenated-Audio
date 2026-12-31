@@ -59,6 +59,12 @@ A separate program that makes and remakes songs, and makes speech, sounds, pictu
 
 **Windows:** choose **Code > Download ZIP** at the top of this page, unzip it, and double-click **`INSTALL HYPHENATED MUSIC STUDIO`**. It puts an icon on your desktop and opens the program. There's also a setup program, `Hyphenated-Music-Studio-Setup.exe`, built by the *Studio installer* workflow in the Actions tab. **Linux:** run `./music-studio.sh`.
 
+**Updating:** download the ZIP again and open the install file again. Your songs, voices, saved styles and settings are in `Music/Hyphenated Music Studio`, and the engines stay where they are, so neither is touched. If a new version needs a newer engine, its tab shows an **Update** button that downloads only the parts that changed.
+
+**Library:** playlists and albums you make, plus Liked Songs, Recently Played, Recently Made, Downloaded, Shared and Uploaded, which fill themselves. Drag songs onto a playlist or select several and move them. Deleting a playlist asks where its songs go; songs go to a trash first. Like or dislike to sort and filter. The player has a queue, shuffle, repeat, notes and a menu with everything a song can do.
+
+**No credits, tokens or accounts:** the engines run on your own computer, so making a song costs nothing and there's no limit. The Fast engine stays loaded for 10 minutes after a song, so the next one starts sooner.
+
 Each tab asks to install its engine the first time. These sizes and graphics card figures are estimates:
 
 | Tab | Disk space | NVIDIA graphics card memory |
