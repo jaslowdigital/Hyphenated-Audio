@@ -18,7 +18,7 @@ import soundfile as sf
 ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
 PEAKS = 480
 ACTIVE = ("queued", "working")
-SHELVES = ("lyrics", "styles", "voices", "characters", "workspaces", "albums")
+SHELVES = ("lyrics", "styles", "voices", "characters", "workspaces", "albums", "tags")      # tags: metadata templates
 GROUPS = {"workspaces": "workspace", "albums": "album"}       # playlists and albums: the list, and its field in a song
 
 
@@ -77,6 +77,10 @@ class Library:
         song = dict(id=time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3), kind=kind, title=title, about=about,
                     settings=settings, engine=engine, workspace=workspace, created=time.time(), starred=False, status=status,
                     message="", takes=[])
+        if kind in ("song", "speech", "sound"):       # the metadata template you chose for everything new, if any
+            fields = next((x["fields"] for x in self.shelf()["tags"] if x.get("default")), None)
+            if fields:
+                song["tags"] = {"Track Title": title, **fields}
         self.dir(song["id"]).mkdir(parents=True)
         self.save(song)
         return song

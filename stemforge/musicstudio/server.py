@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from . import NAME, VERSION, create, edits, engine, login, score, stems
+from . import NAME, VERSION, create, edits, engine, login, score, stems, tags
 from .library import ACTIVE, GROUPS, SHELVES, Library, peaks, safe_name
 
 WEB = Path(__file__).with_name("web")
@@ -49,6 +49,18 @@ class Move(BaseModel):
 
 class PlaylistName(BaseModel):
     title: str = Field(min_length=1, max_length=60)
+
+
+class Tags(BaseModel):
+    tags: dict[str, str] = Field({}, max_length=200)
+
+
+class TagTemplate(Tags):
+    title: str = Field(min_length=1, max_length=60)
+
+
+class Default(BaseModel):
+    on: bool
 
 
 class Saved(BaseModel):
@@ -112,7 +124,8 @@ def ffmpeg(*args: str) -> None:
     ff = shutil.which("ffmpeg")
     if not ff:
         raise RuntimeError("This needs FFmpeg, which isn't installed.")
-    r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", *args], capture_output=True, text=True)
+    r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", *args[:-1],
+                        "-map_metadata", "-1", "-bitexact", args[-1]], capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError("FFmpeg couldn't do this: " + (r.stderr.strip().splitlines() or ["unknown error"])[-1][:200])
 
@@ -530,6 +543,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             else:
                 from PIL import Image, ImageOps
                 ImageOps.exif_transpose(Image.open(src)).convert("RGB").save(d / "take_1.png")
+                return lib.add_take(item["id"], 1, None)
+            lib.update(item["id"], lambda s: s.update(tags=tags.read(src)))         # what it says about itself stays with it
             return lib.add_take(item["id"], 1, None)
         except Exception as e:
             lib.delete(item["id"])
@@ -537,7 +552,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
 
     @app.post("/api/shelf/{shelf}")
     def keep(shelf: str, r: Saved):
-        if shelf not in SHELVES:
+        if shelf not in SHELVES or shelf == "tags":        # /api/tag-templates
             raise HTTPException(404, "Unknown list.")
         if shelf in GROUPS and len(r.title) > 60:
             raise HTTPException(422, "That name is too long.")
@@ -574,7 +589,47 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             new["disliked"] = False
         elif new.get("disliked"):
             new["starred"] = False
-        return lib.update(song_id, lambda s: s.update(new))
+
+        def change(s):
+            t = s.get("tags") or {}
+            if "title" in new and t.get("Track Title") == s["title"]:              # the file's title follows the song's
+                t["Track Title"] = new["title"]
+            s.update(new)
+        return lib.update(song_id, change)
+
+    def checked(r: Tags) -> dict:
+        try:
+            return tags.clean(r.tags)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.put("/api/items/{song_id}/tags")
+    def set_tags(song_id: str, r: Tags):
+        new = checked(r)
+        return lib.update(song_id, lambda s: s.update(tags=new))
+
+    @app.post("/api/tag-templates")
+    def keep_template(r: TagTemplate):
+        """Saving under a name that's there replaces it."""
+        title, fields = " ".join(r.title.split()), {k: v for k, v in checked(r).items() if k not in tags.OWN}
+        if not title or not fields:
+            raise HTTPException(422, "Fill in at least one tag besides the track title and number, and give the template a name.")
+
+        def add(d):
+            old = next((x for x in d["tags"] if x["title"].lower() == title.lower()), {})
+            d["tags"] = [dict(id=old.get("id") or secrets.token_hex(6), title=title, fields=fields, saved=time.time(),
+                              default=bool(old.get("default")))] + [x for x in d["tags"] if x is not old]
+        return lib.change_shelf(add)["tags"][0]
+
+    @app.post("/api/tag-templates/{entry}/default")
+    def default_template(entry: str, r: Default):
+        def change(d):
+            if not any(x["id"] == entry for x in d["tags"]):
+                raise HTTPException(404, "That template isn't there anymore.")
+            for x in d["tags"]:
+                x["default"] = r.on and x["id"] == entry
+        lib.change_shelf(change)
+        return {}
 
     @app.post("/api/move")
     def move(r: Move):
@@ -705,6 +760,14 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         os.close(fd)
         return tmp
 
+    def plain_wav(src: Path, filename: str, with_tags: dict | None = None):
+        """A WAV with the tags you chose and nothing else in it."""
+        tmp = temporary(".wav")
+        if tags.wav(src, Path(tmp), with_tags or {}):
+            return FileResponse(tmp, filename=filename, background=BackgroundTask(os.unlink, tmp))
+        os.unlink(tmp)
+        return FileResponse(src, filename=filename)
+
     @app.get("/api/items/{song_id}/takes/{n}/stems/{entry}/{kind}")
     def part_file(song_id: str, n: int, entry: str, kind: str):
         """One part as heard (play), wav, mp3, mid, or the song without it (without)."""
@@ -715,7 +778,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         name = f"{safe_name(song['title'])} - {p['name']}"
         if kind == "wav":
             lib.did(song_id, "downloaded")
-            return FileResponse(src, filename=f"{name}.wav")
+            return plain_wav(src, f"{name}.wav")
         if kind == "mid":
             f = part_midi(song_id, n, entry)
             if not f:
@@ -725,7 +788,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         if kind == "mp3":
             tmp = temporary(".mp3")
             try:
-                ffmpeg("-i", str(src), "-c:a", "libmp3lame", "-b:a", "320k", "-metadata", f"title={name}", tmp)
+                tags.mp3(src, Path(tmp), {}, ffmpeg)
             except RuntimeError as e:
                 os.unlink(tmp)
                 raise HTTPException(409, str(e))
@@ -762,7 +825,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
                     f = d / p["file"]
                     if kind == "mp3":
                         f = Path(work) / "part.mp3"
-                        ffmpeg("-i", str(d / p["file"]), "-c:a", "libmp3lame", "-b:a", "320k", str(f))
+                        tags.mp3(d / p["file"], f, {}, ffmpeg)
                     z.write(f, f"{title} - {p['name']}{' ' + str(p['v']) if p['v'] > 1 else ''}.{kind}")
         except RuntimeError as e:
             os.unlink(tmp)
@@ -782,14 +845,16 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         name = f"{safe_name(song['title'])} (take {n})"
         if not sharing:
             lib.did(song_id, "downloaded")
+        mine = song.get("tags") or {}
+        if kind == "wav" and t["file"].endswith(".wav"):
+            return plain_wav(d / t["file"], f"{name}.wav", mine)
         if kind == Path(t["file"]).suffix[1:]:
             return FileResponse(d / t["file"], filename=f"{name}.{kind}")
         if kind == "mp3" and t["file"].endswith(".wav"):
             fd, tmp = tempfile.mkstemp(suffix=".mp3")
             os.close(fd)
             try:
-                ffmpeg("-i", str(d / t["file"]), "-c:a", "libmp3lame", "-b:a", "320k", "-metadata",
-                       f"title={song['title']}", tmp)
+                tags.mp3(d / t["file"], Path(tmp), mine, ffmpeg)
             except RuntimeError as e:
                 os.unlink(tmp)
                 raise HTTPException(409, str(e))
@@ -809,6 +874,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         f = t.get("finish") or {}
         if kind in ("zip", "everything", "master") and f.get(kind):
             p = d / f[kind]
+            if p.suffix == ".wav":
+                return plain_wav(p, f"{name} master.wav", mine)
             label = {"zip": "tracks and MIDI", "everything": "everything", "master": "master"}[kind]
             return FileResponse(p, filename=f"{name} {label}{p.suffix}")
         raise HTTPException(404, "That file isn't there.")

@@ -1060,3 +1060,95 @@ def test_engines_install_one_after_another(client, tmp_path, monkeypatch):
     here.update(("sound", "song"))
     (go / "sound").touch()
     assert until(lambda s: not s["installing"])["engines"]["song"]["status"] == "installed" and ran == ["ace", "song", "sound", "song"]
+
+
+# ---- metadata
+
+def about_file(data, tmp_path, name="x"):
+    """What FFmpeg reads in it."""
+    f = tmp_path / name
+    f.write_bytes(data)
+    r = subprocess.run(["ffprobe", "-v", "error", "-of", "json", "-show_format", "-show_streams", str(f)], capture_output=True, text=True)
+    d = json.loads(r.stdout)
+    assert not r.stderr
+    return {**d["format"].get("tags", {}), **d["streams"][0].get("tags", {})}
+
+
+def test_downloads_say_nothing_by_themselves(client, tmp_path):
+    i = client.post("/api/create/song", json={**SONG, "versions": 1, "title": "Private name"}).json()["id"]
+    wait(client, i, lambda s: s["status"] == "done")
+    client.post(f"/api/items/{i}/takes/1/edit", json=dict(do="reverse"))
+    client.post(f"/api/items/{i}/takes/1/edit", json=dict(do="speed", speed=150))
+    for n in (1, 2, 3):
+        for kind in ("wav", "mp3"):
+            data = client.get(f"/api/items/{i}/takes/{n}/download/{kind}").content
+            assert about_file(data, tmp_path) == {}, (n, kind)
+            for word in (b"Private", b"Hyphenated", b"Lavf", b"Lavc", b"ID3", b"LIST", b"LAME", b"Xing"):
+                assert word not in data, (n, kind, word)
+
+
+def test_metadata_is_what_you_wrote(client, tmp_path):
+    i = client.post("/api/create/song", json={**SONG, "versions": 1, "title": "Let it snow"}).json()["id"]
+    wait(client, i, lambda s: s["status"] == "done")
+    plain = client.get(f"/api/items/{i}/takes/1/download/wav").content
+    mine = {"Track Title": "Let it snow", "artist name": "Noël 雪", "Album Title": "Winter", "Track Number": "1/9", "Year": "2002", "Genre": "Acoustic",
+            "Production Studio": "Hyphenated Studios", "Made With": "My hands", "Comments": "two\nlines", "Mood": "calm", "Empty": " "}
+    s = client.put(f"/api/items/{i}/tags", json=dict(tags=mine)).json()
+    assert "Empty" not in s["tags"] and s["tags"]["Artist Name"] == "Noël 雪"
+    got = about_file(client.get(f"/api/items/{i}/takes/1/download/mp3").content, tmp_path)
+    assert {k.lower(): v for k, v in got.items()} == dict(title="Let it snow", artist="Noël 雪", album="Winter", track="1/9", date="2002", genre="Acoustic",
+                                                          publisher="Hyphenated Studios", encoder="My hands", comment="two\nlines", mood="calm")
+    data = client.get(f"/api/items/{i}/takes/1/download/wav").content
+    got = {k.lower(): v for k, v in about_file(data, tmp_path).items()}
+    assert got["artist"] == "Noël 雪" and got["title"] == "Let it snow" and got["encoder"] == "My hands"
+    assert data[12:len(plain)] == plain[12:]                                       # the sound is untouched
+    client.patch(f"/api/items/{i}", json=dict(title="New name"))
+    assert client.get("/api/state").json()["items"][0]["tags"]["Track Title"] == "New name"
+    assert client.put(f"/api/items/{i}/tags", json=dict(tags={"Mood": "a", "mood": "b"})).status_code == 422
+    assert client.put(f"/api/items/{i}/tags", json=dict(tags={"Mood": "a" * 6000})).status_code == 422
+    client.put(f"/api/items/{i}/tags", json=dict(tags={}))
+    assert client.get(f"/api/items/{i}/takes/1/download/wav").content == plain
+
+
+def test_metadata_templates(client):
+    t = {"Track Title": "Not kept", "Track Number": "4", "Artist Name": "Noah", "Label code": "X1"}
+    a = client.post("/api/tag-templates", json=dict(title="Mine", tags=t)).json()
+    assert a["fields"] == {"Artist Name": "Noah", "Label code": "X1"} and not a["default"]
+    assert client.post("/api/tag-templates", json=dict(title="Bad", tags={"Track Title": "x"})).status_code == 422
+    assert client.post("/api/shelf/tags", json=dict(title="x")).status_code == 404
+    new = lambda: client.post("/api/create/song", json={**SONG, "versions": 1, "title": "Song"}).json()
+    assert "tags" not in new()
+    client.post(f"/api/tag-templates/{a['id']}/default", json=dict(on=True))
+    b = client.post("/api/tag-templates", json=dict(title="mine", tags={"Artist Name": "Jaslow"})).json()          # replaced, still the default
+    assert b["id"] == a["id"] and b["default"] and len(client.get("/api/state").json()["shelf"]["tags"]) == 1
+    assert new()["tags"] == {"Track Title": "Song", "Artist Name": "Jaslow"}
+    client.post(f"/api/tag-templates/{a['id']}/default", json=dict(on=False))
+    assert "tags" not in new()
+    client.delete(f"/api/shelf/tags/{a['id']}")
+    assert client.post(f"/api/tag-templates/{a['id']}/default", json=dict(on=True)).status_code == 404
+
+
+def test_a_recording_keeps_its_own_metadata(client, tmp_path):
+    f = tmp_path / "in.mp3"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", "-metadata", "artist=A = B; C", "-metadata", "comment=made with AI",
+                    "-metadata", "Mood=calm", str(f)], check=True)
+    s = client.post("/api/import?name=in.mp3", content=f.read_bytes()).json()
+    assert s["tags"]["Artist Name"] == "A = B; C" and s["tags"]["Comments"] == "made with AI" and s["tags"]["Mood"] == "calm"
+    got = about_file(client.get(f"/api/items/{s['id']}/takes/1/download/wav").content, tmp_path)
+    assert got["comment"] == "made with AI"
+
+
+def test_the_encoder_doesnt_sign_the_mp3(tmp_path):
+    """And taking its name out leaves the sound exactly as it was."""
+    from stemforge.musicstudio import tags
+    raw = tmp_path / "raw.mp3"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=300:d=4", "-f", "lavfi", "-i", "anoisesrc=d=4:a=0.05", "-filter_complex",
+                    "amix=2,volume='if(lt(t,2),0.001,1)':eval=frame", "-c:a", "libmp3lame", "-b:a", "320k", "-write_xing", "0", "-id3v2_version", "0", "-bitexact", str(raw)], check=True)
+    a = raw.read_bytes()
+    b = tags.unsigned(a)
+    (tmp_path / "new.mp3").write_bytes(b)
+    bits = lambda x: bin(int.from_bytes(b"\1" + x, "big"))[3:]
+    name = bits(b"LAME3.")
+    assert name in bits(a) and name not in bits(b) and len(a) == len(b)
+    pcm = lambda f: subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    assert len(pcm(raw)) > 300_000 and pcm(raw) == pcm(tmp_path / "new.mp3")
