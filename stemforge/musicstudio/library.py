@@ -125,7 +125,7 @@ class Library:
                 t["score"] = True
         return self.update(song_id, lambda s: s["takes"].append(t))
 
-    # ---- things you save to use again: lyrics, styles, voices, characters, and your workspaces
+    # ---- things you save to use again: lyrics, styles, voices, characters, and your playlists ("workspaces" in the files)
 
     def shelf(self) -> dict:
         with self.lock:
@@ -144,6 +144,36 @@ class Library:
             os.replace(tmp, self.root / "shelf.json")
             self.rev += 1
             return d
+
+    def playlist(self, entry: str) -> dict:
+        for x in self.shelf()["workspaces"]:
+            if x["id"] == entry:
+                return x
+        raise KeyError(entry)
+
+    def has_playlist(self, title: str) -> bool:
+        return any(x["title"] == title for x in self.shelf()["workspaces"])
+
+    def move(self, ids: list[str], title: str) -> None:
+        with self.lock:
+            for i in ids:
+                self.update(i, lambda s: s.update(workspace=title))
+
+    def rename_playlist(self, entry: str, title: str) -> dict:
+        with self.lock:
+            old = self.playlist(entry)["title"]
+            d = self.change_shelf(lambda d: [x.update(title=title) for x in d["workspaces"] if x["id"] == entry])
+            self.move([s["id"] for s in self.all() if s["workspace"] == old], title)
+            return next(x for x in d["workspaces"] if x["id"] == entry)
+
+    def delete_playlist(self, entry: str, to: str) -> int:
+        """Its songs go to the playlist `to`, or to none. Nothing you made is deleted."""
+        with self.lock:
+            title = self.playlist(entry)["title"]
+            ids = [s["id"] for s in self.all() if s["workspace"] == title]
+            self.move(ids, self.playlist(to)["title"] if to else "")
+            self.change_shelf(lambda d: d.update(workspaces=[x for x in d["workspaces"] if x["id"] != entry]))
+            return len(ids)
 
     def settings(self) -> dict:
         """What's filled in on the page, so it's there after an update and in any browser."""

@@ -755,3 +755,39 @@ def test_the_song_engine_stays_loaded(tmp_path, monkeypatch):
         assert not engine._kept
     finally:
         engine.release()
+
+
+def test_playlists(client):
+    make = lambda t: client.post("/api/shelf/workspaces", json=dict(title=t)).json()["id"]
+    add = lambda t, w="": client.post("/api/create/song", json={**SONG, "versions": 1, "title": t, "workspace": w}).json()["id"]
+    where = lambda i: next(s for s in client.get("/api/state").json()["items"] if s["id"] == i)["workspace"]
+    a, b = make("Album"), make("Road trip")
+    x, y, z = add("X", "Album"), add("Y"), add("Z", "never made")
+    assert (where(x), where(y), where(z)) == ("Album", "", "")
+    assert client.post("/api/move", json=dict(ids=[y, z], to=a)).status_code == 200
+    assert client.post("/api/move", json=dict(ids=[x, "20200101-000000-abcdef"], to=b)).status_code == 404
+    assert client.post("/api/move", json=dict(ids=[x], to="nope")).status_code == 404 and where(x) == "Album"
+
+    assert client.patch(f"/api/playlists/{a}", json=dict(title="road TRIP")).status_code == 409
+    assert client.patch(f"/api/playlists/{a}", json=dict(title="   ")).status_code == 422
+    assert client.patch(f"/api/playlists/{a}", json=dict(title="First album")).json()["title"] == "First album"
+    assert [where(i) for i in (x, y, z)] == ["First album"] * 3                        # its songs came along
+
+    assert client.delete(f"/api/shelf/workspaces/{a}").status_code == 404              # this way wouldn't ask where they go
+    assert client.delete(f"/api/playlists/{a}?to={a}").status_code == 409
+    assert client.delete(f"/api/playlists/{a}?to=nope").status_code == 404 and where(x) == "First album"
+    assert client.delete(f"/api/playlists/{a}?to={b}").json() == dict(moved=3)
+    assert [where(i) for i in (x, y, z)] == ["Road trip"] * 3
+    client.delete(f"/api/playlists/{b}")
+    s = client.get("/api/state").json()
+    assert s["shelf"]["workspaces"] == [] and len(s["items"]) == 3 and where(x) == ""
+
+
+def test_like_or_dislike(client):
+    i = client.post("/api/create/song", json={**SONG, "versions": 1}).json()["id"]
+    put = lambda **k: client.patch(f"/api/items/{i}", json=k).json()
+    assert put(starred=True)["starred"]
+    s = put(disliked=True)
+    assert s["disliked"] and not s["starred"]
+    s = put(starred=True)
+    assert s["starred"] and not s["disliked"]

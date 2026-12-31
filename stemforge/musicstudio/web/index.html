@@ -28,10 +28,13 @@
     <div class="row">
       <h2>Library</h2>
       <input id="search" type="search" placeholder="Search" aria-label="Search your library">
-      <select id="kind" aria-label="Show"></select>
-      <select id="space" aria-label="Workspace"></select>
-      <button id="stars" class="pill" type="button" aria-pressed="false">Favorites</button>
+      <button id="sort" class="pill" type="button"></button>
+      <button id="filter" class="pill" type="button"></button>
+      <button id="look" class="pill" type="button"></button>
     </div>
+    <nav id="lists" aria-label="Playlists"></nav>
+    <div id="list-head"></div>
+    <div id="picked" hidden></div>
     <div id="items"></div>
   </section>
 </main>

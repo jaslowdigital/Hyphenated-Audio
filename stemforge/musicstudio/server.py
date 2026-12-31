@@ -33,7 +33,17 @@ ASSETS = engine.ROOT / "assets"
 class Edit(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=120)
     starred: bool | None = None
+    disliked: bool | None = None
     workspace: str | None = Field(None, max_length=60)
+
+
+class Move(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=5000)
+    to: str = Field("", max_length=60)           # a playlist's id, or "" for none
+
+
+class PlaylistName(BaseModel):
+    title: str = Field(min_length=1, max_length=60)
 
 
 class Saved(BaseModel):
@@ -371,7 +381,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             raise HTTPException(422, str(e))
         settings = page.model_dump(exclude={"title", "workspace"})
         settings["seed"] = ask["plan"][0]["seed"]
-        item = lib.new("song" if kind == "remake" else kind, page.name(), page.about(), settings, page.workspace, engine=key)
+        item = lib.new("song" if kind == "remake" else kind, page.name(), page.about(), settings,
+                       page.workspace if lib.has_playlist(page.workspace) else "", engine=key)
         worker.add_item(item, ask)
         return item
 
@@ -439,7 +450,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
                     if size > MAX_UPLOAD:
                         raise HTTPException(413, "That file is too big (over 1 GB).")
                     f.write(block)
-            return await run_in_threadpool(_import, kind, Path(name).stem[:120] or "Untitled", workspace[:60], Path(tmp))
+            return await run_in_threadpool(_import, kind, Path(name).stem[:120] or "Untitled",
+                                             workspace if lib.has_playlist(workspace) else "", Path(tmp))
         finally:
             Path(tmp).unlink(missing_ok=True)
 
@@ -461,25 +473,56 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     def keep(shelf: str, r: Saved):
         if shelf not in SHELVES:
             raise HTTPException(404, "Unknown list.")
+        if shelf == "workspaces" and len(r.title) > 60:
+            raise HTTPException(422, "That name is too long for a playlist.")
         entry = dict(id=secrets.token_hex(6), title=" ".join(r.title.split()), text=r.text, saved=time.time())
 
         def add(d):
             if shelf == "workspaces" and any(x["title"].lower() == entry["title"].lower() for x in d[shelf]):
-                raise HTTPException(409, "There's already a workspace with that name.")
+                raise HTTPException(409, "There's already a playlist with that name.")
             d[shelf].insert(0, entry)
         lib.change_shelf(add)
         return entry
 
     @app.delete("/api/shelf/{shelf}/{entry}")
     def drop(shelf: str, entry: str):
-        if shelf not in SHELVES:
+        if shelf not in SHELVES or shelf == "workspaces":        # /api/playlists asks where the songs go
             raise HTTPException(404, "Unknown list.")
         lib.change_shelf(lambda d: d.update({shelf: [x for x in d[shelf] if x["id"] != entry]}))
         return {}
 
     @app.patch("/api/items/{song_id}")
     def edit(song_id: str, e: Edit):
-        return lib.update(song_id, lambda s: s.update(e.model_dump(exclude_none=True)))
+        new = e.model_dump(exclude_none=True)
+        if new.get("workspace") and not lib.has_playlist(new["workspace"]):
+            raise HTTPException(404, "That playlist isn't there anymore.")
+        if new.get("starred"):
+            new["disliked"] = False
+        elif new.get("disliked"):
+            new["starred"] = False
+        return lib.update(song_id, lambda s: s.update(new))
+
+    @app.post("/api/move")
+    def move(r: Move):
+        for i in r.ids:
+            lib.get(i)                                   # all of them or none
+        lib.move(r.ids, lib.playlist(r.to)["title"] if r.to else "")
+        return {}
+
+    @app.patch("/api/playlists/{entry}")
+    def rename_playlist(entry: str, r: PlaylistName):
+        title = " ".join(r.title.split())
+        if not title:
+            raise HTTPException(422, "Give the playlist a name.")
+        if any(x["title"].lower() == title.lower() and x["id"] != entry for x in lib.shelf()["workspaces"]):
+            raise HTTPException(409, "There's already a playlist with that name.")
+        return lib.rename_playlist(entry, title)
+
+    @app.delete("/api/playlists/{entry}")
+    def delete_playlist(entry: str, to: str = ""):
+        if to == entry:
+            raise HTTPException(409, "Choose another playlist for the songs.")
+        return dict(moved=lib.delete_playlist(entry, to))
 
     @app.post("/api/items/{song_id}/stop")
     def stop(song_id: str):
