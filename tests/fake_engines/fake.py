@@ -30,7 +30,7 @@ for t in req["plan"]:
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
                         f"testsrc=size=320x240:rate=24:duration={req['seconds']}", "-pix_fmt", "yuv420p", f"{f}.mp4"], check=True)
     else:
-        sr, secs = 48000, int(min(req.get("seconds", 6), 12))
+        sr, secs = 48000, int(min(req.get("seconds") or 6, 12))
         x = np.arange(sr * secs) / sr
         y = sum(np.sin(2 * np.pi * h * x) * np.repeat(rng.uniform(0.02, 0.2, secs * 4), sr // 4) for h in (110, 220, 330))
         sf.write(f"{f}.wav", y if kind == "speech" else np.stack([y, y], 1), sr, subtype="PCM_24")

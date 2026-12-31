@@ -51,8 +51,16 @@ def save_wav(out, n, x, rate):
 def _exit_with_program():
     """If the studio is closed or crashes, its end of stdin closes: don't keep the graphics card busy after that."""
     def wait():
-        while os.read(0, 1024):              # not sys.stdin: its lock would crash Python on a normal exit
-            pass
+        if os.name == "nt":
+            # A blocked read would freeze Windows: loading a library or exiting then waits for that read. So only look.
+            import ctypes
+            import msvcrt
+            pipe = ctypes.c_void_p(msvcrt.get_osfhandle(0))
+            while ctypes.windll.kernel32.PeekNamedPipe(pipe, None, 0, None, None, None):
+                time.sleep(1)
+        else:
+            while os.read(0, 1024):          # not sys.stdin: its lock would crash Python on a normal exit
+                pass
         os._exit(1)
     threading.Thread(target=wait, daemon=True).start()
 

@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import Literal
 
 import soundfile as sf
 from fastapi import FastAPI, HTTPException, Request
@@ -21,7 +22,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from . import NAME, VERSION, create, engine
+from . import NAME, VERSION, create, engine, score
 from .library import ACTIVE, SHELVES, Library, safe_name
 
 WEB = Path(__file__).with_name("web")
@@ -46,6 +47,17 @@ class FinishRequest(BaseModel):
     strength: int = Field(40, ge=0, le=100)
 
 
+class ScoreEdit(BaseModel):
+    """What to do to a score. `before` is the one it's compared with."""
+    text: str = Field(max_length=60000)
+    before: str = Field("", max_length=60000)
+    do: Literal["check", "melody", "instrumental", "tempo", "chord"] = "check"
+    bpm: int = Field(0, ge=0, le=300)
+    old: str = Field("", max_length=16)
+    new: str = Field("", max_length=16)
+
+
+SOUNDING = ("song", "audio", "sound")
 AUDIO_IN = {".wav", ".flac", ".mp3", ".aif", ".aiff", ".ogg", ".m4a", ".webm", ".opus", ".aac"}
 IMAGE_IN = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_UPLOAD = 1_000_000_000
@@ -66,11 +78,19 @@ class Worker:
         self.lib, self.jobs = lib, queue.Queue()
         self.cancel: dict[str, threading.Event] = {}
         self.now: dict | None = None
+        self.assist: dict | None = None                  # the latest writing help
         threading.Thread(target=self._loop, daemon=True).start()
 
     def add_item(self, item: dict, request: dict) -> None:
         self.cancel[item["id"]] = threading.Event()
         self.jobs.put(("make", item["id"], None, request))
+
+    def add_assist(self, request: dict) -> dict:
+        i = "assist-" + secrets.token_hex(6)
+        self.cancel[i] = threading.Event()
+        self.assist = dict(id=i, task=request["task"], status="queued", message="", text=None)
+        self.jobs.put(("assist", i, None, request))
+        return self.assist
 
     def add_finish(self, song_id: str, n: int, opts: FinishRequest) -> None:
         self.jobs.put(("finish", song_id, n, opts))
@@ -80,14 +100,18 @@ class Worker:
             kind, song_id, n, opts = self.jobs.get()
             self.now = dict(kind=kind, song=song_id, take=n or 1, stage="Starting", progress=0.0, started=time.time())
             try:
-                self._make(song_id, opts) if kind == "make" else self._finish(song_id, n, opts)
+                if kind == "finish":
+                    self._finish(song_id, n, opts)
+                else:
+                    (self._make if kind == "make" else self._help)(song_id, opts)
             except KeyError:
                 pass                                     # deleted while it waited
             except Exception as e:
                 print(f"{kind} failed: {e}")
             finally:
                 self.now = None
-                self.cancel.pop(song_id, None) if kind == "make" else None
+                if kind != "finish":
+                    self.cancel.pop(song_id, None)
 
     def _event(self, e: dict):
         if self.now is None:
@@ -126,6 +150,26 @@ class Worker:
                    "copy", "-c:a", "aac", "-b:a", "256k", "-t", str(s["seconds"]), "-movflags", "+faststart", str(tmp))
         os.replace(tmp, src)
 
+    def _help(self, i: str, request: dict):
+        mine = self.assist if self.assist and self.assist["id"] == i else {}
+        got = {}
+
+        def event(e):
+            got.update(e["text"]) if "text" in e else self._event(e)
+        try:
+            if self.cancel[i].is_set():
+                raise engine.Stopped
+            mine.update(status="working")
+            with tempfile.TemporaryDirectory(prefix="hyph_assist_", ignore_cleanup_errors=True) as tmp:
+                engine.generate("ace", request, Path(tmp), event, self.cancel[i])
+            if not got:
+                raise engine.EngineError("The model didn't write anything. Try again.")
+            mine.update(text=got, status="done")
+        except engine.Stopped:
+            mine.update(status="stopped")
+        except Exception as e:
+            mine.update(status="failed", message=str(e))
+
     def _make(self, song_id: str, request: dict):
         flag = self.cancel[song_id]
         song = self.lib.get(song_id)
@@ -145,7 +189,7 @@ class Worker:
             else:
                 self._event(e)
         try:
-            engine.generate(song["kind"], request, self.lib.dir(song_id), event, flag)
+            engine.generate(song.get("engine") or song["kind"], request, self.lib.dir(song_id), event, flag)
         except engine.Stopped:
             return self._end(song_id, "stopped", "You stopped this.")
         except Exception as e:
@@ -153,6 +197,11 @@ class Worker:
         if not self.lib.get(song_id)["takes"]:
             return self._end(song_id, "failed", "The engine finished without making anything.")
         self._end(song_id, "done", "")
+        if song["settings"].get("finish"):
+            from ..separate import available_backend
+            for t in self.lib.get(song_id)["takes"]:
+                self.lib.update(song_id, lambda s: self.lib.take(s, t["n"]).update(finish=dict(status="queued")))
+                self.add_finish(song_id, t["n"], FinishRequest(split=bool(available_backend())))
 
     def _end(self, song_id, status, message):
         self.lib.update(song_id, lambda s: s.update(status="done" if s["takes"] else status,
@@ -215,30 +264,92 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
         return dict(name=NAME, version=VERSION, setup=installer.state(), now=worker.now, rev=now,
                     items=lib.all() if rev != now else None, shelf=lib.shelf(),
                     folder=str(lib.root), can_split=bool(available_backend()), ffmpeg=bool(shutil.which("ffmpeg")),
-                    keys=create.KEYS)
+                    keys=create.KEYS, languages=create.LANGUAGES, instruments=create.INSTRUMENTS, assist=worker.assist)
+
+    def need(key: str):
+        if not engine.installed(key):
+            raise HTTPException(409, f"Install the {engine.ENGINES[key].label.lower()} engine first.")
+
+    def problems(e: ValidationError) -> HTTPException:
+        return HTTPException(422, " ".join(f"{x['loc'][0]}: {x['msg'].removeprefix('Value error, ')}." for x in e.errors()))
 
     @app.post("/api/create/{kind}")
     async def make(kind: str, request: Request):
         if kind not in create.KINDS:
             raise HTTPException(404, "Unknown kind.")
-        if not engine.installed(kind):
-            raise HTTPException(409, f"Install the {engine.ENGINES[kind].label.lower()} engine first.")
         try:
             page = create.KINDS[kind].model_validate(await request.json())
-            ask = page.request()
-            if getattr(page, "start", ""):
+            key = getattr(page, "engine", kind)
+            need(key)
+            if kind == "remake":
+                src = worker.path(page.source, SOUNDING)
+                page.source_title = lib.get(page.source.split("/")[0])["title"]
+                ask = page.request(sf.info(str(src)).duration) | dict(source=str(src))
+            else:
+                ask = page.request()
+            if getattr(page, "start", "") and kind == "video":
                 ask["start"] = str(worker.path(page.start, ("image",)))
+            if getattr(page, "reference", "") and key == "ace":
+                ask["reference"] = str(worker.path(page.reference, SOUNDING))
             if getattr(page, "music", ""):
-                worker.path(page.music, ("song", "audio", "sound"))
+                worker.path(page.music, SOUNDING)
         except ValidationError as e:
-            raise HTTPException(422, " ".join(f"{x['loc'][0]}: {x['msg'].removeprefix('Value error, ')}." for x in e.errors()))
+            raise problems(e)
         except ValueError as e:
             raise HTTPException(422, str(e))
         settings = page.model_dump(exclude={"title", "workspace"})
         settings["seed"] = ask["plan"][0]["seed"]
-        item = lib.new(kind, page.name(), page.about(), settings, page.workspace)
+        item = lib.new("song" if kind == "remake" else kind, page.name(), page.about(), settings, page.workspace, engine=key)
         worker.add_item(item, ask)
         return item
+
+    @app.post("/api/assist")
+    async def assist(request: Request):
+        try:
+            page = create.Assist.model_validate(await request.json())
+            need("ace")
+            if worker.assist and worker.assist["status"] in ACTIVE:
+                raise HTTPException(409, "It's still working on the last one.")
+            ask = page.request()
+            if page.task == "listen":
+                ask["source"] = str(worker.path(page.source, SOUNDING))
+        except ValidationError as e:
+            raise problems(e)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return worker.add_assist(ask)
+
+    @app.post("/api/assist/stop")
+    def stop_assist():
+        flag = worker.cancel.get(worker.assist["id"]) if worker.assist else None
+        if flag:
+            flag.set()
+        return {}
+
+    @app.post("/api/score")
+    def edit_score(r: ScoreEdit):
+        try:
+            t = score.check(r.text)
+            if r.do == "melody":
+                t = score.melody_only(t)
+            elif r.do == "instrumental":
+                t = score.instrumental(t)
+            elif r.do == "tempo":
+                if not 40 <= r.bpm <= 220:
+                    raise ValueError("BPM is between 40 and 220.")
+                t = score.set_tempo(t, r.bpm)
+            elif r.do == "chord":
+                t = score.swap_chord(t, r.old, r.new)
+            return dict(text=t, **score.describe(t), changed=score.same_melody(r.before, t) if r.before.strip() else [])
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/api/items/{song_id}/takes/{n}/score")
+    def get_score(song_id: str, n: int):
+        p = (lib.dir(song_id) / lib.take(lib.get(song_id), n)["file"]).with_suffix(".abc")
+        if not p.is_file():
+            raise HTTPException(404, "This version has no score.")
+        return dict(text=p.read_text(encoding="utf-8"))
 
     @app.post("/api/import")
     async def import_(request: Request, name: str, workspace: str = ""):
@@ -348,6 +459,18 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
                 os.unlink(tmp)
                 raise HTTPException(409, str(e))
             return FileResponse(tmp, filename=f"{name}.mp3", background=BackgroundTask(os.unlink, tmp))
+        sheet = (d / t["file"]).with_suffix(".abc")
+        if kind == "abc" and sheet.is_file():
+            return FileResponse(sheet, filename=f"{name}.abc", media_type="text/vnd.abc")
+        if kind == "mid" and sheet.is_file():
+            fd, tmp = tempfile.mkstemp(suffix=".mid")
+            os.close(fd)
+            try:
+                score.to_midi(sheet.read_text(encoding="utf-8"), tmp)
+            except ValueError as e:
+                os.unlink(tmp)
+                raise HTTPException(409, f"This score couldn't be turned into MIDI: {e}")
+            return FileResponse(tmp, filename=f"{name} score.mid", background=BackgroundTask(os.unlink, tmp))
         f = t.get("finish") or {}
         if kind in ("zip", "everything", "master") and f.get(kind):
             p = d / f[kind]
@@ -356,9 +479,11 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
         raise HTTPException(404, "That file isn't there.")
 
     @app.post("/api/engine/{key}/install")
-    def install(key: str):
+    def install(key: str, agree: bool = False):
         if key not in engine.ENGINES:
             raise HTTPException(404, "Unknown engine.")
+        if engine.ENGINES[key].terms and not agree:
+            raise HTTPException(409, "Read and accept this model's terms first.")
         if installer.running:
             raise HTTPException(409, "Another engine is being installed. Start this one when it's done.")
         installer.start(key)

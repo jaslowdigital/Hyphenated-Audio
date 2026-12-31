@@ -45,7 +45,13 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 
 ## Hyphenated Music Studio
 
-A separate program that makes songs, speech, sounds, pictures and short clips on your own computer. After each engine is installed once, it works offline.
+A separate program that makes and remakes songs, and makes speech, sounds, pictures and short clips, on your own computer. After each engine is installed once, it works offline.
+
+- **Three song engines:** *Fast* aims for a tempo and key, borrows the sound of your audio and makes up to 8 minutes. *Composer* writes a score first, which you can edit, keep as MIDI, or play again in another style. *Classic* follows lyrics and style tags.
+- **Start from an idea:** describe a song and the Fast engine writes lyrics and styles for it.
+- **Remake:** play a song in a new style, redo one part, make it longer, add an instrument, or build a band around a single part. It can also write down the words of a recording.
+- **Score editor:** swap chords, change the tempo, give the sung tune to an instrument, and see whether the tune is still the same.
+- **Finish:** clean up, split into stems, make MIDI and master, by hand or for every new song.
 
 ![Hyphenated Music Studio](docs/music-studio.png)
 
@@ -55,13 +61,19 @@ Each tab asks to install its engine the first time. These sizes and graphics car
 
 | Tab | Disk space | NVIDIA graphics card memory |
 |---|---|---|
-| Songs | 31 GB | 12 GB |
+| Songs, Fast, and Remake | 28 GB | 12 GB |
+| Songs, Composer | 17 GB | 16 GB (24 GB for Turbo) |
+| Songs, Classic | 31 GB | 12 GB |
 | Speech (English) | 11 GB | 4 GB |
 | Sounds | 18 GB | 12 GB |
 | Visuals, image | 41 GB | 16 GB |
 | Visuals, video | 43 GB | 24 GB |
 
-What the models can't do: copy a real voice or listen to your audio (Songs), or use lip sync, an end frame or reference pictures (Video). "Exclude styles" removes words from your request; the song model can still add a sound by itself. Leaving the lyrics empty asks for an instrumental, but it may still sing.
+**The Composer has its own terms.** Its model, YuE2, is free for individual musicians and creators, who may sell the songs they make with it. A company needs a commercial license from its makers. The program shows this and asks you to accept it before installing.
+
+What the models can't do: copy a real voice (Songs), or use lip sync, an end frame or reference pictures (Video). "Exclude styles" removes words from your request; a song model can still add a sound by itself. Leaving the lyrics empty asks for an instrumental, but it may still sing. Only remake music that's yours, or that you have permission to change.
+
+The Composer's score tools come from YuE's `yue2-music` skill, which is also in `.claude/skills/` for use with Claude Code. That skill can use SheetSage2 and MERT2 models; those are for non-commercial use only, and this program doesn't install them.
 
 Songs are saved in `Music/Hyphenated Music Studio`. Licenses for the included open source parts are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
 

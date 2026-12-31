@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from stemforge.musicstudio import create, engine, server
 from stemforge.musicstudio.library import Library, peaks, safe_name
 
-SONG = dict(title="Porch Light", styles="Soul, Piano, soul", lyrics="[Verse]\nHello there", seconds=10, versions=2, seed=7)
+SONG = dict(model="song", title="Porch Light", styles="Soul, Piano, soul", lyrics="[Verse]\nHello there", seconds=10, versions=2, seed=7)
 
 
 @pytest.fixture
@@ -193,7 +193,7 @@ def seen(client, item):
 
 
 def test_song_options_reach_the_model():
-    ask = lambda **k: create.Song(**{"styles": "soul, female vocal, trap drums", "lyrics": "hey", **k}).request()
+    ask = lambda **k: create.Song(**{"model": "song", "styles": "soul, female vocal, trap drums", "lyrics": "hey", **k}).request()
     a = ask()
     assert (a["seconds"], a["guidance"], a["decode_steps"], a["plan"][0]["temperature"]) == (240, 1.5, 10, 1.0)
     assert ask(gender="male")["tags"] == ["soul", "trap drums", "male vocal"]
@@ -283,3 +283,250 @@ def test_shelf_and_workspaces(client):
     assert client.post("/api/shelf/workspaces", json=dict(title="Album")).status_code == 200
     assert client.post("/api/shelf/workspaces", json=dict(title="album")).status_code == 409
     assert client.post("/api/shelf/passwords", json=dict(title="x")).status_code == 404
+
+
+SHEET = (Path(__file__).with_name("fake_engines") / "score.abc").read_text(encoding="utf-8")
+
+
+def test_each_model_gets_its_own_request():
+    ask = lambda **k: create.Song(**{"styles": "soul, trap", "lyrics": "hey", "exclude": "trap", "seed": 1, **k}).request()
+    a = ask(bpm=90, key="A minor", language="es", seconds=300)
+    assert (a["task"], a["caption"], a["bpm"], a["key"], a["language"], a["seconds"]) == ("text2music", "soul", 90, "A minor", "es", 300)
+    assert a["exclude"] == "trap" and a["model"].endswith("turbo") and ask(max_mode=True)["model"].endswith("sft")
+    assert ask(lyrics="")["lyrics"] == "[Instrumental]" and ask(influence=100)["guidance"] == 12
+    for bad in (dict(styles="x" * 600), dict(lyrics="x" * 5000)):
+        with pytest.raises(ValueError, match="too long"):
+            ask(**bad)
+    y = ask(model="yue", bpm=90, key="A minor", language="es")
+    assert y["style"] == "soul, 90 BPM, in A minor, sung in Spanish" and y["plan_mode"] == "full" and y["score"] == ""
+    assert ask(model="yue", score=SHEET, bpm=99)["score"].splitlines()[4] == "Q:1/4=99"
+    assert '"G"' not in ask(model="yue", score=SHEET, composing="melody")["score"]
+    with pytest.raises(ValueError):
+        ask(model="yue", score="not a score")
+    with pytest.raises(ValueError, match="Composing"):
+        ask(model="yue", score=SHEET, composing="off")
+
+
+def test_remake_requests():
+    ask = lambda length=60, **k: create.Remake(**{"source": "a/1", "styles": "soul", "lyrics": "hey", **k}).request(length)
+    assert (ask()["task"], ask(closeness=80)["closeness"]) == ("cover", 0.8)
+    a = ask(mode="section", start=5, end=99, change=30)
+    assert (a["task"], a["start"], a["end"], a["keep"]) == ("repaint", 5, 60, 0.7)
+    a = ask(mode="extend", longer=20)
+    assert (a["start"], a["end"]) == (59.5, 80)
+    assert ask(mode="extend", longer=20, where="start")["start"] == -20
+    a = ask(mode="add", instrument="bass", max_mode=True)
+    assert (a["task"], a["instruments"], a["model"]) == ("lego", ["bass"], "acestep-v15-base")
+    assert ask(mode="band", styles="")["task"] == "complete"
+    for bad in (dict(mode="section", start=5, end=5.2), dict(mode="band", band=[]), dict(styles=""), dict(length=700),
+                dict(mode="extend", length=590), dict(mode="add", instrument="kazoo")):
+        with pytest.raises(ValueError):
+            ask(**bad)
+
+
+def test_fast_engine_parameters():
+    p = runner("ace").params_for
+    ask = lambda **k: create.Remake(**{"source": "a/1", "styles": "soul", "lyrics": "hey", "seed": 3, **k}).request(60) | {"source": "a.wav"}
+    f = lambda r: p(r, r["plan"][0])
+    a = f(create.Song(styles="soul", lyrics="hey", bpm=90, seed=3).request())
+    assert a["thinking"] and a["inference_steps"] == 8 and a["bpm"] == 90 and a["duration"] == -1 and "src_audio" not in a
+    a = f(ask())
+    assert not a["thinking"] and a["src_audio"] == "a.wav" and a["audio_cover_strength"] == 0.6
+    a = f(ask(mode="section", start=5, end=9))
+    assert (a["repainting_start"], a["repainting_end"], a["repaint_strength"]) == (5, 9, 0.5)
+    a = f(ask(mode="add", instrument="bass"))
+    assert "BASS" in a["instruction"] and a["inference_steps"] == 50
+    assert "DRUMS | BASS" in f(ask(mode="band", band=["drums", "bass"]))["instruction"]
+
+
+def test_blend_keeps_the_longer_and_never_clips():
+    import numpy as np
+    y = runner("ace").blend(np.full((2, 10), 0.8), np.full((2, 15), 0.8))
+    assert y.shape == (2, 15) and y.max() <= 0.97
+
+
+def test_compose_edit_remake(client):
+    """The whole path: a scored song, its score edited and played again, then a remake of that, finished by itself."""
+    a = client.post("/api/create/song", json=dict(model="yue", styles="soul", lyrics="hey", versions=1)).json()
+    a = wait(client, a["id"], lambda s: s["status"] == "done")
+    assert a["engine"] == "yue" and a["takes"][0]["score"]
+    text = client.get(f"/api/items/{a['id']}/takes/1/score").json()["text"]
+    assert client.get(f"/api/items/{a['id']}/takes/1/download/mid").content[:4] == b"MThd"
+    x = client.post("/api/score", json=dict(text=text, before=text, do="chord", old="G", new="G7")).json()
+    assert "G7" in [c[1] for c in x["chords"]] and x["changed"] == []
+    b = client.post("/api/create/song", json=dict(model="yue", styles="jazz", lyrics="hey", score=x["text"], versions=1)).json()
+    wait(client, b["id"], lambda s: s["status"] == "done")
+    assert '"G7"' in seen(client, b)["score"]
+    r = client.post("/api/create/remake", json=dict(source=f"{b['id']}/1", mode="extend", styles="jazz", versions=1, finish=True))
+    assert r.status_code == 200, r.text
+    c = wait(client, r.json()["id"], lambda s: s["takes"] and (s["takes"][0].get("finish") or {}).get("status") in ("done", "failed"), 240)
+    assert c["kind"] == "song" and c["engine"] == "ace" and c["title"].endswith("(extended)") and c["takes"][0]["finish"]["status"] == "done", c
+    assert seen(client, c)["source"].endswith("take_1.wav") and seen(client, c)["end"] == 36
+    assert client.post("/api/create/remake", json=dict(source="nope/1", styles="x")).status_code == 404
+    assert client.get(f"/api/items/{c['id']}/takes/1/score").status_code == 404
+
+
+def test_score_tools(client):
+    ask = lambda **k: client.post("/api/score", json={"text": SHEET, "before": SHEET, **k})
+    assert ask().json()["bpm"] == 88 and ask().json()["changed"] == []
+    assert ask(do="melody").json()["chords"] == []
+    x = ask(do="instrumental").json()
+    assert {n[3] for n in x["notes"]} == {"Ins"} and len(x["notes"]) == len(ask().json()["notes"])
+    assert ask(do="tempo", bpm=120).json()["bpm"] == 120
+    assert ask(text=SHEET.replace("E2", "F2", 1)).json()["changed"]
+    for bad in (dict(do="tempo", bpm=5), dict(do="chord", old="G", new="H9"), dict(text="hello")):
+        assert ask(**bad).status_code == 422, bad
+
+
+def test_writing_help(client):
+    def result():
+        end = time.time() + 20
+        while time.time() < end:
+            a = client.get("/api/state").json()["assist"]
+            if a["status"] not in ("queued", "working"):
+                return a
+            time.sleep(0.05)
+    assert client.post("/api/assist", json=dict(task="write")).status_code == 422
+    assert client.post("/api/assist", json=dict(task="write", idea="night drive")).status_code == 200
+    assert result()["text"]["bpm"] == 84
+    client.post("/api/assist", json=dict(task="write", idea="@crash"))
+    assert result()["message"] == "No words came."
+    client.post("/api/assist", json=dict(task="write", idea="@slow"))
+    assert client.post("/api/assist", json=dict(task="write", idea="x")).status_code == 409
+    client.post("/api/assist/stop")
+    assert result()["status"] == "stopped"
+
+
+def test_terms_must_be_accepted(client, monkeypatch):
+    started = []
+    monkeypatch.setattr(engine.Installer, "start", lambda self, key: started.append(key))
+    assert "company" in client.get("/api/state").json()["setup"]["engines"]["yue"]["terms"]
+    assert client.post("/api/engine/yue/install").status_code == 409
+    assert client.post("/api/engine/yue/install?agree=true").status_code == 200
+    assert client.post("/api/engine/ace/install").status_code == 200 and started == ["yue", "ace"]
+
+
+def play_runner(tmp_path, name, req, files, models="m"):
+    """A real runner script against minimal stand-ins for its libraries: checks its flow, not the model."""
+    lib = tmp_path / "lib"
+    for f, text in files.items():
+        (lib / f).parent.mkdir(parents=True, exist_ok=True)
+        (lib / f).write_text(textwrap.dedent(text))
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps({**req, "models": models, "out_dir": str(tmp_path)}))
+    p = subprocess.Popen([sys.executable, engine.RUNNERS / f"{name}.py", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         text=True, env={**os.environ, "PYTHONPATH": str(lib)})
+    out = p.stdout.read()
+    assert p.wait(30) == 0, out
+    return [json.loads(x) for x in out.splitlines() if x.startswith("{")]
+
+
+TORCH = """
+    bfloat16 = float16 = "f"
+    class cuda:
+        is_available = staticmethod(lambda: False)
+    class backends: pass
+"""
+
+
+def test_composer_runner(tmp_path):
+    req = create.Song(model="yue", styles="soul", versions=1, seed=5).request()
+    events = play_runner(tmp_path, "yue", req, {"torch.py": TORCH, "yue2.py": f"""
+        import numpy as np
+        SHEET = {SHEET!r}
+        class Plan:
+            truncated = False
+            def __init__(self, abc): self.abc = abc
+        class YuE2Pipeline:
+            @classmethod
+            def from_pretrained(cls, model, **k): return cls()
+            __enter__ = lambda self: self
+            __exit__ = lambda self, *a: None
+            def plan(self, *, style, lyrics, cot, abc, seed, cfg_scale, on_token):
+                assert "no vocals" in style and seed == 5
+                on_token("abc", 1)
+                return Plan(abc or SHEET)
+            def generate_semantic(self, plan, *, sampling, on_token): return plan
+            def synthesize(self, song, *, on_progress): on_progress(1, 2); return song
+            def decode(self, latent, *, on_progress): return np.zeros((4800, 2))
+    """})
+    assert events[-1] == dict(done=1, seed=5)
+    kept = (tmp_path / "take_1.abc").read_text()
+    from stemforge.musicstudio import score
+    assert {n[3] for n in score.describe(kept)["notes"]} == {"Ins"}        # no sung notes were performed
+    assert sf.info(str(tmp_path / "take_1.wav")).channels == 2
+
+
+@pytest.mark.parametrize("room", [True, False])
+def test_composer_turbo(tmp_path, room):
+    """All versions at once when there's room, and one by one with the other package when there isn't."""
+    for folder in ("models", "turbo/yue2"):
+        (tmp_path / "e" / folder).mkdir(parents=True)
+    (tmp_path / "e" / "turbo" / "yue2" / "__init__.py").write_text(textwrap.dedent(f"""
+        from types import SimpleNamespace as N
+        import numpy as np
+        class YuE2Pipeline:
+            @classmethod
+            def from_pretrained(cls, model, *, resident_models, **k): return cls()
+            def close(self): print("turbo closed")
+            def generate_batch(self, songs, *, semantic_sampling, on_token, on_stage):
+                if not {room}: raise ValueError("no room")
+                on_token(1, "semantic", 5); on_stage("semantic"); on_stage("decode:1")
+                return [N(abc="a", audio=np.zeros((4800, 2))) for _ in songs]
+    """))
+    req = create.Song(model="yue", styles="soul", lyrics="hey", versions=2, seed=5).request()
+    lib = {"torch.py": TORCH.replace("staticmethod(lambda: False)", """staticmethod(lambda: True)
+        is_bf16_supported = staticmethod(lambda: True)
+        get_device_properties = staticmethod(lambda i: type("P", (), {"total_memory": 24 * 2**30}))
+        empty_cache = staticmethod(lambda: None)
+        OutOfMemoryError = MemoryError"""), "yue2.py": """
+        import numpy as np
+        class YuE2Pipeline:
+            @classmethod
+            def from_pretrained(cls, model, **k): return cls()
+            __enter__ = lambda self: self
+            __exit__ = lambda self, *a: None
+            def plan(self, **k): return type("P", (), dict(abc="b", truncated=False))
+            def generate_semantic(self, plan, **k): return plan
+            def synthesize(self, song, **k): return song
+            def decode(self, latent, **k): return np.zeros((4800, 2))
+    """}
+    events = play_runner(tmp_path, "yue", req, lib, models=str(tmp_path / "e" / "models"))
+    assert [e["done"] for e in events if "done" in e] == [1, 2]
+    assert (tmp_path / "take_2.abc").read_text() == ("a" if room else "b")
+
+
+ACE = {"torch.py": TORCH, "acestep/__init__.py": "", "acestep/handler.py": """
+    class AceStepHandler:
+        def initialize_service(self, **k): return "", True
+        def convert_src_audio_to_codes(self, path): return "<|audio_code_1|>"
+""", "acestep/llm_inference.py": """
+    class LLMHandler:
+        def initialize(self, **k): return "", True
+""", "acestep/inference.py": """
+    from types import SimpleNamespace as N
+    import numpy as np
+    class T(np.ndarray):
+        float = cpu = lambda self: self
+        numpy = lambda self: np.asarray(self)
+    GenerationParams = GenerationConfig = lambda **k: N(**k)
+    say = lambda **k: N(success=True, error="", caption="soul", lyrics="[Instrumental]", bpm=90, keyscale="A minor", language="en", duration=30.0, **k)
+    create_sample = format_sample = understand_music = lambda *a, **k: say()
+    def generate_music(dit, llm, params, config, save_dir=None, progress=None):
+        assert (llm is None) == (params.task_type != "text2music") and config.seeds == [params.seed]
+        progress(0.5, desc="x")
+        return N(success=True, error="", audios=[dict(tensor=np.full((2, 4800), 0.5).view(T), sample_rate=48000)])
+"""}
+
+
+def test_fast_runner(tmp_path):
+    import numpy as np
+    sf.write(tmp_path / "src.wav", np.full((9600, 2), 0.8), 48000)
+    src = dict(source=str(tmp_path / "src.wav"))
+    e = play_runner(tmp_path, "ace", create.Remake(source="a/1", mode="add", versions=2, seed=5).request(60) | src, ACE)
+    assert [x for x in e if "done" in x] == [dict(done=1, seed=5), dict(done=2, seed=6)]
+    y, _ = sf.read(tmp_path / "take_1.wav")
+    assert len(y) == 9600 and 0.9 < y.max() < 1                            # the new part and the original, together
+    play_runner(tmp_path, "ace", create.Song(styles="soul", versions=1).request(), ACE)
+    e = play_runner(tmp_path, "ace", create.Assist(task="listen", source="a/1").request() | src, ACE)
+    assert e[-1]["text"] == dict(styles="soul", lyrics="", bpm=90, key="A minor", language="en", seconds=30)

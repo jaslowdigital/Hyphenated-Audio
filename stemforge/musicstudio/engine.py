@@ -1,5 +1,5 @@
-"""The engines: one open model each for songs, speech, sounds, images and video, every one in its own environment under
-engines/studio-*. All code and weights are Apache-2.0.
+"""The engines: open models for songs, speech, sounds, images and video, every one in its own environment under
+engines/studio-*. Code and weights are Apache-2.0 or MIT, except YuE2's weights (see `terms`).
 
 An engine runs as a separate process, so its library versions can't disturb the rest of the system, stopping work is
 just ending the process, and its memory is free again afterwards. Once installed they never use the internet.
@@ -27,6 +27,9 @@ READY = "ready.json"            # written by the installer when every part is in
 HEARTLIB = "https://github.com/HeartMuLa/heartlib/archive/4406d1edaddbc0e0adcc94c1206e49c355be6f75.zip"
 PARLER = "https://github.com/huggingface/parler-tts/archive/d108732cd57788ec86bc857d99a6cabd66663d68.zip"
 AUDIOTOOLS = "https://github.com/descriptinc/audiotools/archive/348ebf2034ce24e2a91a553e3171cb00c0c71678.zip"
+ACE = "https://github.com/ACE-Music/ACE-Step-1.5/archive/2e59c9d00d62c86ddb3d3b779203a20663f001f7.zip"
+YUE = "https://github.com/multimodal-art-projection/YuE/archive/1116bea76032bee5668e5f097294d082fa0b84f0.zip"
+TURBO = "https://github.com/NoizAI/YuE2-Turbo/archive/24de7432b956404d5cdb3c35cf19f3a6ceab38f0.zip"
 MOSS = "https://github.com/OpenMOSS/MOSS-TTS/archive/6d24d68d3cb785c9ce8b627e18e1ae83c162c7f0.zip"
 
 
@@ -42,6 +45,8 @@ class Engine:
     models: dict[str, tuple]    # folder under models/ -> (Hugging Face repository, exact version, files or None)
     check: str                  # module that must import when the install is done
     no_deps: list[str] = field(default_factory=list)
+    beside: dict[str, str] = field(default_factory=dict)   # folder -> package kept apart, because its name is taken
+    terms: str = ""             # shown, and must be accepted, before installing
 
     @property
     def dir(self) -> Path:
@@ -57,8 +62,29 @@ _TORCH29 = ["torch==2.9.0", "torchaudio==2.9.0", "torchvision==0.24.0"]
 _DIFFUSERS = ["diffusers==0.37.1", "transformers==4.57.1", "accelerate==1.12.0", "safetensors", "sentencepiece",
               "protobuf", "ftfy", "pillow", "huggingface-hub"]
 
+YUE_TERMS = ("This model is YuE2. Its makers let individual musicians and creators use it free, and sell the songs they make "
+             "with it. A company needs a commercial license from them first. It can't be used for anything illegal, "
+             "harmful or deceptive. Full terms: github.com/multimodal-art-projection/YuE, file MODEL_LICENSE.")
+
 ENGINES = {e.key: e for e in [
-    Engine("song", "Songs", 31, 12, "3.11", _TORCH27,
+    # nano-vllm, gradio and the training tools it lists aren't needed here
+    Engine("ace", "Fast songs and remakes", 28, 12, "3.11", _TORCH27,
+           ["numpy", "scipy", "soundfile", "transformers==4.57.1", "diffusers==0.37.1", "accelerate==1.12.0", "loguru",
+            "einops==0.8.1", "pyyaml", "toml", "tqdm", "diskcache", "peft==0.18.0", "vector-quantize-pytorch==1.27.15",
+            "pytorch-wavelets==1.3.0", "pywavelets", "setuptools<72", "huggingface-hub"],
+           {".": ("ACE-Step/Ace-Step1.5", "19671f406d603126926c1b7e2adc169acbcade22", None),
+            "acestep-v15-sft": ("ACE-Step/acestep-v15-sft", "c410d249e71ea9385a7b586865e65b1473e1098d", None),
+            "acestep-v15-base": ("ACE-Step/acestep-v15-base", "e432212fec32b8965a14ffa57ae653438d6abd14", None)},
+           "acestep.inference", [f"ace-step @ {ACE}"]),
+    Engine("yue", "Composer songs", 17, 16, "3.12", ["torch==2.10.0"],
+           ["transformers==4.57.6", "huggingface-hub==0.36.2", "safetensors==0.7.0", "tiktoken==0.12.0", "numpy==2.2.6",
+            "soundfile==0.13.1", "accelerate==1.13.0"],
+           {"YuE2-3B": ("m-a-p/YuE2-3B", "8f24312f187763b9854adeec87e437e2b03bbff1",
+                        ["*.json", "*.safetensors", "*.tiktoken", "*.py", "LICENSE", "THIRD_PARTY_NOTICES.md"]),
+            "YuE2-Vae": ("m-a-p/YuE2-Vae", "9a63959a7e34304bd31ef7bf9940ba03ee978c51",
+                         ["*.json", "*.safetensors", "*.py", "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*"])},
+           "yue2", [f"yue2-infer @ {YUE}"], {"turbo": f"yue2-infer @ {TURBO}"}, YUE_TERMS),
+    Engine("song", "Classic songs", 31, 12, "3.11", _TORCH27,
            ["numpy==2.0.2", "tqdm", "transformers==4.57.0", "tokenizers==0.22.1", "accelerate==1.12.0",
             "einops==0.8.1", "torchtune==0.4.0", "torchao==0.9.0", "vector-quantize-pytorch==1.27.15",
             "huggingface-hub"],
@@ -121,7 +147,8 @@ def stop(proc: subprocess.Popen) -> None:
 
 
 def generate(key: str, request: dict, out_dir: Path, on_event, cancelled: threading.Event) -> None:
-    """Make every take in `request`. on_event gets {"stage", "take", "progress"} and {"done": n, "seed": s}."""
+    """Make every take in `request`. on_event gets {"stage", "take", "progress"}, {"done": n, "seed": s} and, for
+    writing help, {"text": {...}}."""
     req = out_dir / "request.json"
     req.write_text(json.dumps({**request, "out_dir": str(out_dir), "models": str(ENGINES[key].model_dir)}, ensure_ascii=False),
                    encoding="utf-8")
@@ -188,8 +215,9 @@ class Installer:
             self.log.clear()
             self.failed, self.key = "", key
             # songs also get stem splitting, which "Finish" uses
-            first = ["torch", "separation", "splitmodel"] if key == "song" else []
-            self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", "--only", *first,
+            first = ["torch", "separation", "splitmodel"] if key in ("ace", "yue", "song") else []
+            agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
+            self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
                                 f"studio-{key}"], cwd=ROOT)
             threading.Thread(target=self._read, args=(self.proc, key), daemon=True).start()
             return True
@@ -204,5 +232,5 @@ class Installer:
 
     def state(self) -> dict:
         return dict(installing=self.key if self.running else "", failed=self.failed, log=list(self.log)[-12:],
-                    engines={k: dict(label=e.label, gb=e.gb, vram=e.vram, installed=installed(k))
+                    engines={k: dict(label=e.label, gb=e.gb, vram=e.vram, terms=e.terms, installed=installed(k))
                              for k, e in ENGINES.items()})

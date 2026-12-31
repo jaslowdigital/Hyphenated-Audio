@@ -66,11 +66,12 @@ class Library:
             raise KeyError(song_id)
         return self.root / song_id
 
-    def new(self, kind: str, title: str, about: str, settings: dict, workspace: str = "", status="queued") -> dict:
+    def new(self, kind: str, title: str, about: str, settings: dict, workspace: str = "", status="queued",
+            engine: str = "") -> dict:
         """kind: song, speech, sound, image, video, or audio (your own recording). about: the line under the title.
         settings: what was on the page, so it can be put back there."""
         song = dict(id=time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3), kind=kind, title=title, about=about,
-                    settings=settings, workspace=workspace, created=time.time(), starred=False, status=status,
+                    settings=settings, engine=engine, workspace=workspace, created=time.time(), starred=False, status=status,
                     message="", takes=[])
         self.dir(song["id"]).mkdir(parents=True)
         self.save(song)
@@ -120,6 +121,8 @@ class Library:
         t = dict(n=n, file=p.name, seed=seed)
         if p.suffix == ".wav":
             t.update(seconds=round(sf.info(str(p)).duration, 2), peaks=peaks(p))
+            if p.with_suffix(".abc").is_file():
+                t["score"] = True
         return self.update(song_id, lambda s: s["takes"].append(t))
 
     # ---- things you save to use again: lyrics, styles, voices, characters, and your workspaces

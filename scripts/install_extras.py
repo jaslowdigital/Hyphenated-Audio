@@ -197,6 +197,8 @@ def step_acestep(args) -> str:
 def studio_engine(key: str, args) -> str:
     """One engine for Hyphenated Music Studio, with its models, so it never needs the internet again."""
     e = STUDIO[key]
+    if e.terms and not args.accept_terms:
+        raise RuntimeError(f"{e.terms} If you accept that, run this again with --accept-terms.")
     e.dir.mkdir(parents=True, exist_ok=True)
     from stemforge.musicstudio.engine import READY
     (e.dir / READY).unlink(missing_ok=True)
@@ -206,6 +208,9 @@ def studio_engine(key: str, args) -> str:
         raise RuntimeError(f"not enough disk space: about {need / 1e9:.0f} GB is needed, {free / 1e9:.0f} GB is free")
     vpy = _engine_env(e.dir, e.python, e.packages, args, e.torch, "cu128", no_deps=e.no_deps)
     _check(vpy, e.check)
+    for folder, package in e.beside.items():
+        shutil.rmtree(e.dir / folder, ignore_errors=True)
+        run([_uv(), "pip", "install", "--python", vpy, "--no-deps", "--target", e.dir / folder, package])
     for folder, (repo, revision, files) in e.models.items():
         say(f"downloading {repo}")
         run([vpy, "-c", "import json, sys; from huggingface_hub import snapshot_download as get; "
@@ -358,6 +363,7 @@ def main() -> int:
     ap.add_argument("--only", nargs="+", choices=STEPS + ON_REQUEST, help="run only these steps")
     ap.add_argument("--skip", nargs="+", choices=STEPS, default=[], help="skip these steps")
     ap.add_argument("--cpu", action="store_true", help="don't install GPU (CUDA) builds even if a card is found")
+    ap.add_argument("--accept-terms", action="store_true", help="accept the terms of a model that has its own")
     args = ap.parse_args()
     steps = [s for s in (args.only or STEPS) if s not in args.skip]
 
