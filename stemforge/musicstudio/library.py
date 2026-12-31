@@ -145,6 +145,20 @@ class Library:
             self.rev += 1
             return d
 
+    def settings(self) -> dict:
+        """What's filled in on the page, so it's there after an update and in any browser."""
+        try:
+            d = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save_settings(self, d: dict) -> None:
+        with self.lock:
+            tmp = self.root / "settings.tmp"
+            tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self.root / "settings.json")
+
     def delete(self, song_id: str) -> None:
         with self.lock:
             d = self.dir(song_id)

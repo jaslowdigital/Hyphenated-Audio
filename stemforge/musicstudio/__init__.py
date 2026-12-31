@@ -7,4 +7,4 @@ server.py    the local web server behind the interface in web/
 """
 
 NAME = "Hyphenated Music Studio"
-VERSION = "1.0.0"
+VERSION = "1.1.0"

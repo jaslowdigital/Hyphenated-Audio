@@ -3,6 +3,7 @@ internet. One worker makes songs and finishes takes in order, because each uses 
 
 from __future__ import annotations
 
+import json
 import os
 import queue
 import secrets
@@ -38,6 +39,11 @@ class Edit(BaseModel):
 class Saved(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     text: str = Field("", max_length=8000)
+
+
+class PageSettings(BaseModel):
+    drafts: dict = {}
+    view: dict = {}
 
 
 class NewVoice(BaseModel):
@@ -222,6 +228,7 @@ class Worker:
     def _finish(self, song_id: str, n: int, opts: FinishRequest):
         from ..ingest import safe_name as stem_name
         from ..pipeline import JobOptions, run_job
+        engine.release()                                 # splitting needs the graphics card too
         d = self.lib.dir(song_id)
         song = self.lib.get(song_id)
 
@@ -310,6 +317,18 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         if not (allowed or item["settings"].get("voice") or item.get("engine") == "speech"):
             raise HTTPException(422, "Confirm that this is your voice, or that you have the person's permission.")
         return str(path)
+
+    @app.get("/api/settings")
+    def get_settings():
+        return lib.settings()
+
+    @app.put("/api/settings")
+    def put_settings(r: PageSettings):
+        d = r.model_dump()
+        if len(json.dumps(d)) > 1_000_000:
+            raise HTTPException(413, "That's too much to save.")
+        lib.save_settings(d)
+        return {}
 
     @app.post("/api/voices")
     def save_voice(r: NewVoice):
@@ -539,6 +558,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             raise HTTPException(409, "Read and accept this model's terms first.")
         if installer.running:
             raise HTTPException(409, "Another engine is being installed. Start this one when it's done.")
+        if engine.outdated(key) and (worker.now or not worker.jobs.empty()):
+            raise HTTPException(409, "Something is being made. Update when it's done.")
         installer.start(key)
         return installer.state()
 

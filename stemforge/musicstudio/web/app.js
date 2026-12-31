@@ -87,8 +87,11 @@ const D = {}; { const old = store.get("drafts", {}); for (const k in DEFAULTS) D
 const V = { tab: "Songs", simple: false, visual: "video", closed: {}, ...store.get("view", {}) };
 const kindNow = () => ({ Songs: "song", Remake: "remake", Speech: "speech", Sounds: "sound" })[V.tab] || V.visual;
 const engineOf = k => k === "song" ? D.song.model : k === "remake" ? "ace" : k === "speech" ? D.speech.model : k, engineNow = () => engineOf(kindNow());
-const saveView = () => store.set("view", V);
-let saveTimer; const touched = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.set("drafts", D), 250); refresh(); };
+const saveView = () => { store.set("view", V); saveSoon(); };
+let settingsTimer, loaded = false; const saveNow = () => { clearTimeout(settingsTimer); settingsTimer = 0; fetch("/api/settings", { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ drafts: D, view: V }) }).catch(() => {}); };
+const saveSoon = () => { if (!loaded) return; clearTimeout(settingsTimer); settingsTimer = setTimeout(saveNow, 700); }; addEventListener("pagehide", () => { if (settingsTimer) saveNow(); });
+async function loadSettings() { const s = await api("settings"); if (s.drafts) for (const k in DEFAULTS) Object.assign(D[k], s.drafts[k]); if (s.view) Object.assign(V, s.view); loaded = true; if (!s.drafts) saveSoon(); }
+let saveTimer; const touched = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.set("drafts", D), 250); saveSoon(); refresh(); };
 let refreshers = [], drawn = ""; const refresh = () => { if (drawn === kindNow()) refreshers.forEach(f => f()); };       // not while moving to another page
 const set = (k, v) => { D[kindNow()][k] = v; touched(); };
 
@@ -386,7 +389,8 @@ const ENGINE = { ace: "Fast", yue: "Composer", song: "Classic", speech: "Speech"
 let setupBox = null;
 function setupCard() {
   const k = engineNow(), s = S.setup, e = s.engines[k], here = s.installing === k, failed = s.failed === k, box = el("div", { className: "setup" });
-  if (here) { const pre = el("pre", {}, s.log.join("\n") || "Starting"); box.append(el("h3", {}, `Installing the ${ENGINE[k]} engine`), el("p", {}, "This can take an hour or more, depending on your connection. Keep the program open. You can write while you wait."), pre); requestAnimationFrame(() => pre.scrollTop = pre.scrollHeight); }
+  if (here) { const pre = el("pre", {}, s.log.join("\n") || "Starting"); box.append(el("h3", {}, `Installing the ${ENGINE[k]} engine`), el("p", {}, "The first install can take an hour or more, depending on your connection. An update only downloads what changed. Keep the program open. You can write while you wait."), pre); requestAnimationFrame(() => pre.scrollTop = pre.scrollHeight); }
+  else if (e.outdated && !failed) box.append(el("h3", {}, `An update for the ${ENGINE[k]} engine is ready`), el("p", {}, "Only the parts that changed are downloaded. You can keep using the engine and update later."), s.installing ? el("p", {}, `Another engine is installing now (${ENGINE[s.installing]}). Update this one after it.`) : btn(`Update ${ENGINE[k]} engine`, async () => { if (e.terms && !await agree(e.terms)) return; act(() => api(`engine/${k}/install` + (e.terms ? "?agree=true" : ""), "POST")); }));
   else box.append(el("h3", {}, failed ? "The install didn't finish" : `Install the ${ENGINE[k]} engine once, then work offline`), el("p", {}, failed ? "Try again to carry on from where it stopped. The last messages:" : `It needs about ${e.gb} GB of disk space, and is made for an NVIDIA graphics card with ${e.vram} GB of memory or more.`), ...(failed ? [el("pre", {}, s.log.join("\n"))] : []), s.installing ? el("p", {}, `Another engine is installing now (${ENGINE[s.installing]}). Start this one after it.`) : btn(failed ? "Try again" : `Install ${ENGINE[k]} engine`, async () => { if (e.terms && !await agree(e.terms)) return; act(() => api(`engine/${k}/install` + (e.terms ? "?agree=true" : ""), "POST")); }));
   return box;
 }
@@ -396,9 +400,9 @@ async function agree(terms) {
 }
 let setupKey = "";
 function drawSetup() {
-  if (!S.setup) return; const k = engineNow(), e = S.setup.engines[k], key = k + JSON.stringify(e.installed ? 1 : S.setup);
-  $("make").disabled = !e.installed; if (key === setupKey && (e.installed || setupBox?.isConnected)) return; setupKey = key; setupBox?.remove(); setupBox = null;
-  if (!e.installed) { setupBox = setupCard(); $("panel").prepend(setupBox); }
+  if (!S.setup) return; const k = engineNow(), e = S.setup.engines[k], key = k + JSON.stringify(e.installed && !e.outdated && S.setup.installing !== k ? 1 : S.setup), show = !e.installed || e.outdated;
+  $("make").disabled = !e.installed; if (key === setupKey && (!show || setupBox?.isConnected)) return; setupKey = key; setupBox?.remove(); setupBox = null;
+  if (show) { setupBox = setupCard(); $("panel").prepend(setupBox); }
 }
 const NAMES = { song: "Create song", remake: "Create remake", speech: "Create speech", sound: "Create sound", image: "Create image", video: "Create clip" };
 function draw() {
@@ -512,7 +516,7 @@ async function poll() {
   clearTimeout(timer); if (gone) return;
   try {
     const d = await api("state?rev=" + (S.rev || 0)); if (!d.items) d.items = S.items; const fresh = d.rev !== S.rev, had = JSON.stringify([S.now?.song, S.setup?.installing]); S = d;
-    if (first) { first = false; draw(); } else { drawSetup(); if (had !== JSON.stringify([S.now?.song, S.setup.installing])) drawBar(); }
+    if (first) { await loadSettings(); first = false; draw(); } else { drawSetup(); if (had !== JSON.stringify([S.now?.song, S.setup.installing])) drawBar(); }
     helped(); fresh ? drawItems() : drawProgress(); if ($("note").textContent.startsWith("Lost")) note("");
   } catch (e) { if (e instanceof TypeError && !/fetch|network/i.test(e.message)) console.error(e); note("Lost contact with the program. Start it again from the desktop icon.", true); }
   clearTimeout(timer); timer = setTimeout(poll, S.now || S.setup?.installing ? 1000 : 3000);

@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -416,8 +417,15 @@ def play_runner(tmp_path, name, req, files, models="m"):
     path.write_text(json.dumps({**req, "models": models, "out_dir": str(tmp_path)}))
     p = subprocess.Popen([sys.executable, engine.RUNNERS / f"{name}.py", path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          text=True, env={**os.environ, "PYTHONPATH": str(lib)})
-    out = p.stdout.read()
-    assert p.wait(30) == 0, out
+    out = ""
+    for line in p.stdout:
+        if line.startswith('{"idle"'):                   # finished, and waiting for more
+            p.kill()
+            p.wait()
+            break
+        out += line
+    else:
+        assert p.wait(30) == 0, out
     return [json.loads(x) for x in out.splitlines() if x.startswith("{")]
 
 
@@ -643,3 +651,107 @@ def test_a_domain_needs_a_password(tmp_path, client):
     assert login.clean_domain(" Music.Example.com. ") == "music.example.com"
     assert client.get("/login", follow_redirects=False).headers["location"] == "/"         # on your own computer: no login
     assert client.post("/api/login", json=dict(password="x")).status_code == 404
+
+
+# ---- updates, and staying loaded
+
+def test_settings_are_kept_with_the_songs(client, tmp_path):
+    assert client.get("/api/settings").json() == {}
+    page = dict(drafts=dict(song=dict(title="Kept")), view=dict(tab="Speech"))
+    assert client.put("/api/settings", json=page).status_code == 200
+    again = TestClient(server.create_app(Library(tmp_path / "songs")), base_url="http://127.0.0.1:7870")
+    assert again.get("/api/settings").json() == page
+    assert client.put("/api/settings", json=dict(drafts=dict(song=dict(lyrics="x" * 1_100_000)))).status_code == 413
+    assert client.put("/api/settings", json=page, headers={"Origin": "https://evil.example"}).status_code == 403
+
+
+@pytest.fixture
+def installs(tmp_path, monkeypatch):
+    """The real installer, writing down what it would run."""
+    sys.path.insert(0, str(engine.ROOT / "scripts"))
+    import install_extras as x
+    monkeypatch.setattr(engine, "ENGINES_ROOT", tmp_path)
+    did = []
+
+    def env(d, *a, **k):
+        did.append("packages")
+        return d / "python"
+    monkeypatch.setattr(x, "_engine_env", env)
+    monkeypatch.setattr(x, "_check", lambda *a: None)
+    monkeypatch.setattr(x, "run", lambda cmd, **k: did.append(str(cmd[3])))
+    monkeypatch.setattr(x.shutil, "disk_usage", lambda d: type("U", (), dict(free=1e12)))
+    args = type("A", (), dict(accept_terms=True, cpu=True))
+
+    def go(key):
+        did.clear()
+        x.studio_engine(key, args)
+        return list(did)
+    go.x = x
+    return go
+
+
+def test_an_update_downloads_only_what_changed(installs, monkeypatch):
+    from dataclasses import replace
+    e = engine.ENGINES["ace"]
+    repos = [v[0] for v in e.models.values()]
+    assert installs("ace") == ["packages", *repos]
+    assert installs("ace") == []                                                              # nothing changed
+    exe = engine.python("ace")
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    assert engine.installed("ace") and not engine.outdated("ace")
+
+    newer = replace(e, models={**e.models, "acestep-v15-sft": (repos[1], "f" * 40, None)})
+    monkeypatch.setitem(engine.ENGINES, "ace", newer)
+    assert engine.installed("ace") and engine.outdated("ace")                                 # still works until you update
+    assert installs("ace") == [repos[1]] and not engine.outdated("ace")
+
+    monkeypatch.setitem(engine.ENGINES, "ace", replace(newer, packages=[*e.packages, "new-thing"]))
+    monkeypatch.setattr(installs.x, "_check", lambda *a: 1 / 0)                               # cut off halfway
+    with pytest.raises(ZeroDivisionError):
+        installs("ace")
+    assert not engine.installed("ace")
+    monkeypatch.setattr(installs.x, "_check", lambda *a: None)
+    assert installs("ace") == ["packages"] and engine.installed("ace")                        # goes on without the models
+
+
+def test_engines_from_version_1_0_are_kept(installs):
+    e = engine.ENGINES["ace"]
+    e.dir.mkdir()
+    (e.dir / engine.READY).write_text(json.dumps({k: v[1] for k, v in e.models.items()}))
+    assert installs("ace") == []
+
+
+def test_the_song_engine_stays_loaded(tmp_path, monkeypatch):
+    """The real runner, started once for several requests."""
+    lib = tmp_path / "lib"
+    files = ACE | {"acestep/handler.py": ACE["acestep/handler.py"].replace("**k): return", "**k): print('LOADED', k['config_path']); return")}
+    for f, text in files.items():
+        (lib / f).parent.mkdir(parents=True, exist_ok=True)
+        (lib / f).write_text(textwrap.dedent(text))
+    monkeypatch.setenv("PYTHONPATH", str(lib))
+    monkeypatch.setattr(engine, "python", lambda key: Path(sys.executable))
+    flag, pids = threading.Event(), []
+
+    def make(name, **k):
+        out, events = tmp_path / name, []
+        out.mkdir()
+        engine.generate("ace", create.Song(styles="soul", versions=1, **k).request(), out, events.append, flag)
+        assert (out / "take_1.wav").is_file() and [e for e in events if "done" in e]
+        pids.append(engine._kept[0].proc.pid)
+        return (out / "engine.log").read_text()
+    try:
+        assert "LOADED acestep-v15-turbo" in make("a é")
+        assert "LOADED" not in make("b")
+        assert "LOADED acestep-v15-sft" in make("c", max_mode=True)
+        assert len(set(pids)) == 1
+        proc = engine._kept[0].proc
+        proc.kill()
+        proc.wait()
+        assert "LOADED" in make("d") and pids[-1] != pids[0]                                  # it crashed while it waited
+        flag.set()
+        with pytest.raises(engine.Stopped):
+            make("e")
+        assert not engine._kept
+    finally:
+        engine.release()
