@@ -57,7 +57,7 @@ A separate program that makes and remakes songs, and makes speech, sounds, pictu
 
 ![Hyphenated Music Studio](docs/music-studio.png)
 
-**Windows:** run `Hyphenated-Music-Studio-Setup.exe`. It's built by the *Studio installer* workflow in this repository's Actions tab. From a copy of this repository, open `Hyphenated Music Studio.bat` instead. **Linux:** run `./music-studio.sh`.
+**Windows:** choose **Code > Download ZIP** at the top of this page, unzip it, and double-click **`INSTALL HYPHENATED MUSIC STUDIO`**. It puts an icon on your desktop and opens the program. There's also a setup program, `Hyphenated-Music-Studio-Setup.exe`, built by the *Studio installer* workflow in the Actions tab. **Linux:** run `./music-studio.sh`.
 
 Each tab asks to install its engine the first time. These sizes and graphics card figures are estimates:
 
@@ -83,6 +83,8 @@ The Composer's score tools come from YuE's `yue2-music` skill, which is also in 
 Songs are saved in `Music/Hyphenated Music Studio`. Licenses for the included open source parts are in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
 
 ## Install and start
+
+This part is for Hyphenated-Audio, the program that fixes tracks. To install Hyphenated Music Studio, see above.
 
 ### Windows
 1. Install **Python 3.11** from [python.org](https://www.python.org/downloads/). On the first screen, tick **"Add python.exe to PATH"**.

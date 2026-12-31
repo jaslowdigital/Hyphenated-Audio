@@ -84,3 +84,35 @@ jobs:
         run: |
           $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WinGet\Links"
           & "$env:RUNNER_TEMP\Hyphenated Music Studio\.venv\Scripts\python.exe" -m pytest -v -o faulthandler_timeout=200 tests/test_musicstudio.py
+
+  from-the-zip:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip a download of the repository and open the install file
+        shell: pwsh
+        run: |
+          git archive --format=zip --prefix=Hyphenated-Audio-main/ -o "$env:RUNNER_TEMP\main.zip" HEAD
+          Expand-Archive "$env:RUNNER_TEMP\main.zip" "$env:RUNNER_TEMP\Downloads\Hyphenated-Audio-main (2)"
+          $from = "$env:RUNNER_TEMP\Downloads\Hyphenated-Audio-main (2)\Hyphenated-Audio-main"
+          $env:HYPHENATED_SONGS = "$env:RUNNER_TEMP\songs"
+          foreach ($time in "first install", "update") {
+            $run = Start-Process cmd -PassThru -WorkingDirectory $from -ArgumentList '/s /c ""INSTALL HYPHENATED MUSIC STUDIO.bat" < nul > "%RUNNER_TEMP%\install.log" 2>&1"'
+            $s = $null
+            foreach ($i in 1..120) {
+              Start-Sleep 5
+              try { $s = Invoke-RestMethod http://127.0.0.1:7870/api/state -TimeoutSec 4; break } catch {}
+            }
+            Get-Content "$env:RUNNER_TEMP\install.log" -Tail 25
+            if ($s.name -ne "Hyphenated Music Studio") { throw "the studio didn't open after the $time" }
+            Invoke-RestMethod http://127.0.0.1:7870/api/quit -Method Post | Out-Null
+            Start-Sleep 8
+          }
+          foreach ($x in @("Desktop", ""), @("Programs", ""), @("Programs", " Online")) {
+            $l = [Environment]::GetFolderPath($x[0]) + "\Hyphenated Music Studio$($x[1]).lnk"
+            if (-not (Test-Path $l)) { throw "missing: $l" }
+            $t = (New-Object -ComObject WScript.Shell).CreateShortcut($l).TargetPath
+            if (-not (Test-Path $t)) { throw "$l points to $t, which isn't there" }
+          }
+          exit 0
