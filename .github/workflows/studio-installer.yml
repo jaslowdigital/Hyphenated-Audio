@@ -40,7 +40,7 @@ jobs:
           $p = Start-Process dist\Hyphenated-Music-Studio-Setup.exe -Wait -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES',"/DIR=`"$app`""
           if ($p.ExitCode) { throw "installer exit code $($p.ExitCode)" }
           $env:HYPHENATED_SONGS = "$env:RUNNER_TEMP\songs"
-          $run = Start-Process cmd -PassThru -WorkingDirectory $app -ArgumentList '/c','"Hyphenated Music Studio.bat" --no-window < nul > "%RUNNER_TEMP%\studio.log" 2>&1'
+          $run = Start-Process cmd -PassThru -WorkingDirectory $app -ArgumentList '/s /c ""Hyphenated Music Studio.bat" --no-window < nul > "%RUNNER_TEMP%\studio.log" 2>&1"'
           $ok = $false
           foreach ($i in 1..180) {
             Start-Sleep 5
