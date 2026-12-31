@@ -18,7 +18,8 @@ import soundfile as sf
 ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
 PEAKS = 480
 ACTIVE = ("queued", "working")
-SHELVES = ("lyrics", "styles", "voices", "characters", "workspaces")
+SHELVES = ("lyrics", "styles", "voices", "characters", "workspaces", "albums")
+GROUPS = {"workspaces": "workspace", "albums": "album"}       # playlists and albums: the list, and its field in a song
 
 
 def default_root() -> Path:
@@ -145,35 +146,51 @@ class Library:
             self.rev += 1
             return d
 
-    def playlist(self, entry: str) -> dict:
-        for x in self.shelf()["workspaces"]:
-            if x["id"] == entry:
-                return x
+    def group(self, entry: str) -> tuple[str, dict]:
+        """The playlist or album with this id, and which of the two it is."""
+        d = self.shelf()
+        for shelf in GROUPS:
+            for x in d[shelf]:
+                if x["id"] == entry:
+                    return shelf, x
         raise KeyError(entry)
 
     def has_playlist(self, title: str) -> bool:
         return any(x["title"] == title for x in self.shelf()["workspaces"])
 
-    def move(self, ids: list[str], title: str) -> None:
+    def move(self, ids: list[str], title: str, field: str = "workspace") -> None:
         with self.lock:
             for i in ids:
-                self.update(i, lambda s: s.update(workspace=title))
+                self.update(i, lambda s: s.update({field: title}))
 
-    def rename_playlist(self, entry: str, title: str) -> dict:
+    def rename_group(self, entry: str, title: str) -> dict:
         with self.lock:
-            old = self.playlist(entry)["title"]
-            d = self.change_shelf(lambda d: [x.update(title=title) for x in d["workspaces"] if x["id"] == entry])
-            self.move([s["id"] for s in self.all() if s["workspace"] == old], title)
-            return next(x for x in d["workspaces"] if x["id"] == entry)
+            shelf, old = self.group(entry)
+            d = self.change_shelf(lambda d: [x.update(title=title) for x in d[shelf] if x["id"] == entry])
+            field = GROUPS[shelf]
+            self.move([s["id"] for s in self.all() if s.get(field) == old["title"]], title, field)
+            return next(x for x in d[shelf] if x["id"] == entry)
 
-    def delete_playlist(self, entry: str, to: str) -> int:
-        """Its songs go to the playlist `to`, or to none. Nothing you made is deleted."""
+    def delete_group(self, entry: str, to: str) -> int:
+        """Its songs go to the playlist (or album) `to`, or to none. Nothing you made is deleted."""
         with self.lock:
-            title = self.playlist(entry)["title"]
-            ids = [s["id"] for s in self.all() if s["workspace"] == title]
-            self.move(ids, self.playlist(to)["title"] if to else "")
-            self.change_shelf(lambda d: d.update(workspaces=[x for x in d["workspaces"] if x["id"] != entry]))
+            shelf, x = self.group(entry)
+            kind, target = self.group(to) if to else (shelf, {"title": ""})
+            if kind != shelf:
+                raise KeyError(to)
+            field = GROUPS[shelf]
+            ids = [s["id"] for s in self.all() if s.get(field) == x["title"]]
+            self.move(ids, target["title"], field)
+            self.change_shelf(lambda d: d.update({shelf: [y for y in d[shelf] if y["id"] != entry]}))
             return len(ids)
+
+    def did(self, song_id: str, what: str) -> dict:
+        """played, downloaded or shared: when it last was, and how often it was played."""
+        def change(s):
+            s[what] = time.time()
+            if what == "played":
+                s["plays"] = s.get("plays", 0) + 1
+        return self.update(song_id, change)
 
     def settings(self) -> dict:
         """What's filled in on the page, so it's there after an update and in any browser."""

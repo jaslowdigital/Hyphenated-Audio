@@ -802,3 +802,28 @@ def test_trash_and_notes(client):
     s = client.patch(f"/api/items/{i}", json=dict(trashed=True, notes="louder drums")).json()
     assert s["trashed"] and s["notes"] == "louder drums"
     assert not client.patch(f"/api/items/{i}", json=dict(trashed=False)).json()["trashed"]
+
+
+def test_albums_and_what_you_did(client):
+    make = lambda shelf, t: client.post(f"/api/shelf/{shelf}", json=dict(title=t)).json()["id"]
+    get = lambda i: next(s for s in client.get("/api/state").json()["items"] if s["id"] == i)
+    i = client.post("/api/create/song", json={**SONG, "versions": 1}).json()["id"]
+    wait(client, i, lambda s: s["status"] == "done")
+    p, a, b = make("workspaces", "Mix"), make("albums", "Mix"), make("albums", "Second")       # the same name is fine
+    client.post("/api/move", json=dict(ids=[i], to=p))
+    client.post("/api/move", json=dict(ids=[i], to=a))
+    client.patch(f"/api/playlists/{a}", json=dict(title="Debut"))
+    assert (get(i)["workspace"], get(i)["album"]) == ("Mix", "Debut")
+    assert client.delete(f"/api/playlists/{a}?to={p}").status_code == 404                      # an album's songs go to an album
+    client.delete(f"/api/playlists/{a}?to={b}")
+    assert (get(i)["workspace"], get(i)["album"]) == ("Mix", "Second")
+    client.post("/api/move", json=dict(ids=[i], album=True))
+    assert (get(i)["workspace"], get(i)["album"]) == ("Mix", "")
+
+    client.post(f"/api/items/{i}/did/played")
+    client.post(f"/api/items/{i}/did/played")
+    assert client.post(f"/api/items/{i}/did/nothing").status_code == 404
+    client.get(f"/api/items/{i}/takes/1/download/wav?sharing=true")
+    assert get(i)["plays"] == 2 and get(i)["played"] and "downloaded" not in get(i)
+    client.get(f"/api/items/{i}/takes/1/download/wav")
+    assert get(i)["downloaded"]

@@ -24,7 +24,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from . import NAME, VERSION, create, engine, login, score
-from .library import ACTIVE, SHELVES, Library, safe_name
+from .library import ACTIVE, GROUPS, SHELVES, Library, safe_name
 
 WEB = Path(__file__).with_name("web")
 ASSETS = engine.ROOT / "assets"
@@ -41,7 +41,8 @@ class Edit(BaseModel):
 
 class Move(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=5000)
-    to: str = Field("", max_length=60)           # a playlist's id, or "" for none
+    to: str = Field("", max_length=60)           # a playlist's or album's id, or "" for none
+    album: bool = False                          # with to="": out of its album instead of its playlist
 
 
 class PlaylistName(BaseModel):
@@ -475,20 +476,20 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     def keep(shelf: str, r: Saved):
         if shelf not in SHELVES:
             raise HTTPException(404, "Unknown list.")
-        if shelf == "workspaces" and len(r.title) > 60:
-            raise HTTPException(422, "That name is too long for a playlist.")
+        if shelf in GROUPS and len(r.title) > 60:
+            raise HTTPException(422, "That name is too long.")
         entry = dict(id=secrets.token_hex(6), title=" ".join(r.title.split()), text=r.text, saved=time.time())
 
         def add(d):
-            if shelf == "workspaces" and any(x["title"].lower() == entry["title"].lower() for x in d[shelf]):
-                raise HTTPException(409, "There's already a playlist with that name.")
+            if shelf in GROUPS and any(x["title"].lower() == entry["title"].lower() for x in d[shelf]):
+                raise HTTPException(409, "There's already one with that name.")
             d[shelf].insert(0, entry)
         lib.change_shelf(add)
         return entry
 
     @app.delete("/api/shelf/{shelf}/{entry}")
     def drop(shelf: str, entry: str):
-        if shelf not in SHELVES or shelf == "workspaces":        # /api/playlists asks where the songs go
+        if shelf not in SHELVES or shelf in GROUPS:        # /api/playlists asks where the songs go
             raise HTTPException(404, "Unknown list.")
         lib.change_shelf(lambda d: d.update({shelf: [x for x in d[shelf] if x["id"] != entry]}))
         return {}
@@ -514,7 +515,18 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     def move(r: Move):
         for i in r.ids:
             lib.get(i)                                   # all of them or none
-        lib.move(r.ids, lib.playlist(r.to)["title"] if r.to else "")
+        if r.to:
+            shelf, x = lib.group(r.to)
+            lib.move(r.ids, x["title"], GROUPS[shelf])
+        else:
+            lib.move(r.ids, "", "album" if r.album else "workspace")
+        return {}
+
+    @app.post("/api/items/{song_id}/did/{what}")
+    def did(song_id: str, what: str):
+        if what not in ("played", "shared"):
+            raise HTTPException(404, "Unknown.")
+        lib.did(song_id, what)
         return {}
 
     @app.patch("/api/playlists/{entry}")
@@ -522,15 +534,15 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         title = " ".join(r.title.split())
         if not title:
             raise HTTPException(422, "Give the playlist a name.")
-        if any(x["title"].lower() == title.lower() and x["id"] != entry for x in lib.shelf()["workspaces"]):
-            raise HTTPException(409, "There's already a playlist with that name.")
-        return lib.rename_playlist(entry, title)
+        if any(x["title"].lower() == title.lower() and x["id"] != entry for x in lib.shelf()[lib.group(entry)[0]]):
+            raise HTTPException(409, "There's already one with that name.")
+        return lib.rename_group(entry, title)
 
     @app.delete("/api/playlists/{entry}")
     def delete_playlist(entry: str, to: str = ""):
         if to == entry:
             raise HTTPException(409, "Choose another playlist for the songs.")
-        return dict(moved=lib.delete_playlist(entry, to))
+        return dict(moved=lib.delete_group(entry, to))
 
     @app.post("/api/items/{song_id}/stop")
     def stop(song_id: str):
@@ -564,10 +576,12 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         return FileResponse(p, media_type=MEDIA[p.suffix])
 
     @app.get("/api/items/{song_id}/takes/{n}/download/{kind}")
-    def download(song_id: str, n: int, kind: str):
+    def download(song_id: str, n: int, kind: str, sharing: bool = False):
         song = lib.get(song_id)
         t, d = lib.take(song, n), lib.dir(song_id)
         name = f"{safe_name(song['title'])} (take {n})"
+        if not sharing:
+            lib.did(song_id, "downloaded")
         if kind == Path(t["file"]).suffix[1:]:
             return FileResponse(d / t["file"], filename=f"{name}.{kind}")
         if kind == "mp3" and t["file"].endswith(".wav"):
