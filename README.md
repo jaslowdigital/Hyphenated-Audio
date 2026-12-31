@@ -45,7 +45,7 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 
 ## Hyphenated Music Studio
 
-A separate program that makes and remakes songs, and makes speech, sounds, pictures and short clips, on your own computer. After each engine is installed once, it works offline.
+A separate program that makes and remakes songs, and makes speech, sounds, pictures and short clips, on your own computer. After each engine is installed once, it works offline. An optional, paid Online engine is there for songs, remakes and voices.
 
 - **Three song engines:** *Fast* aims for a tempo and key, borrows the sound of your audio and makes up to 8 minutes. *Composer* writes a score first, which you can edit, keep as MIDI, or play again in another style. *Classic* follows lyrics and style tags.
 - **Start from an idea:** describe a song and the Fast engine writes lyrics and styles for it.
@@ -71,7 +71,14 @@ Each tab asks to install its engine the first time. These sizes and graphics car
 
 **The Composer has its own terms.** Its model, YuE2, is free for individual musicians and creators, who may sell the songs they make with it. A company needs a commercial license from its makers. The program shows this and asks you to accept it before installing.
 
-What the models can't do: copy a real voice (Songs), or use lip sync, an end frame or reference pictures (Video). "Exclude styles" removes words from your request; a song model can still add a sound by itself. Leaving the lyrics empty asks for an instrumental, but it may still sing. Only remake music that's yours, or that you have permission to change.
+**Online (optional, paid).** Songs, Remake and Speech have an Online choice that uses [Noiz](https://noiz.ai), a separate paid service, with your own key. It needs no graphics card.
+
+- **Songs and remakes** come back as two versions. It needs lyrics, or an idea to write them from.
+- **Voices:** search Noiz's voices and listen first, save a copy of your own voice from a 10 to 30 second recording, or describe a new voice. Only copy a voice that's yours, or that you have permission to use.
+- **Speech:** moods such as Good night or Comfort, sliders for feeling and speed, and SRT subtitles spoken at their own times.
+- **What leaves your computer:** the words, songs and voice samples you use with Online go to noiz.ai. With every other engine, nothing does. The key is saved for your user account only, and you can remove it in the program.
+
+What the models can't do: sing in a real person's voice, or use lip sync, an end frame or reference pictures (Video). "Exclude styles" removes words from your request; a song model can still add a sound by itself. Leaving the lyrics empty asks for an instrumental, but it may still sing. Only remake music that's yours, or that you have permission to change.
 
 The Composer's score tools come from YuE's `yue2-music` skill, which is also in `.claude/skills/` for use with Claude Code. That skill can use SheetSage2 and MERT2 models; those are for non-commercial use only, and this program doesn't install them.
 

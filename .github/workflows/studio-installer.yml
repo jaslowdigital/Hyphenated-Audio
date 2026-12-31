@@ -49,7 +49,8 @@ jobs:
           }
           Get-Content "$env:RUNNER_TEMP\studio.log" -Tail 40
           if (-not $ok) { throw "the studio didn't start" }
-          if ($s.name -ne "Hyphenated Music Studio" -or $s.setup.engines.ace.installed) { throw "unexpected state" }
+          if ($s.name -ne "Hyphenated Music Studio" -or $s.setup.engines.ace.installed -or $s.setup.engines.online.installed) { throw "unexpected state" }
+          if (-not $s.ffmpeg) { throw "FFmpeg was installed, but the program can't find it" }
           if ((Invoke-WebRequest http://127.0.0.1:7870/ -UseBasicParsing).StatusCode -ne 200) { throw "no page" }
           if (-not (Test-Path ([Environment]::GetFolderPath('Desktop') + "\Hyphenated Music Studio.lnk"))) { throw "no desktop icon" }
           Invoke-RestMethod http://127.0.0.1:7870/api/quit -Method Post | Out-Null
@@ -57,4 +58,6 @@ jobs:
       - name: Studio tests with the installed Python
         timeout-minutes: 12
         shell: pwsh
-        run: '& "$env:RUNNER_TEMP\Hyphenated Music Studio\.venv\Scripts\python.exe" -m pytest -v -o faulthandler_timeout=200 tests/test_musicstudio.py'
+        run: |
+          $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WinGet\Links"
+          & "$env:RUNNER_TEMP\Hyphenated Music Studio\.venv\Scripts\python.exe" -m pytest -v -o faulthandler_timeout=200 tests/test_musicstudio.py

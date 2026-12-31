@@ -15,14 +15,15 @@ from pathlib import Path
 from typing import Literal
 
 import soundfile as sf
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import Path as PathParam
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from . import NAME, VERSION, create, engine, score
+from . import NAME, VERSION, create, engine, online, score
 from .library import ACTIVE, SHELVES, Library, safe_name
 
 WEB = Path(__file__).with_name("web")
@@ -38,6 +39,18 @@ class Edit(BaseModel):
 class Saved(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     text: str = Field("", max_length=8000)
+
+
+class Key(BaseModel):
+    key: str = Field(min_length=1, max_length=500)
+
+
+class NewVoice(BaseModel):
+    source: str = Field(max_length=40)                   # "id/take" of a recording
+    start: float = Field(0, ge=0, le=3600)
+    name: str = Field(min_length=1, max_length=80)
+    denoise: bool = False
+    allowed: bool = False
 
 
 class FinishRequest(BaseModel):
@@ -58,10 +71,15 @@ class ScoreEdit(BaseModel):
 
 
 SOUNDING = ("song", "audio", "sound")
+VOICED = ("audio", "speech")
 AUDIO_IN = {".wav", ".flac", ".mp3", ".aif", ".aiff", ".ogg", ".m4a", ".webm", ".opus", ".aac"}
 IMAGE_IN = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_UPLOAD = 1_000_000_000
 MEDIA = {".wav": "audio/wav", ".png": "image/png", ".mp4": "video/mp4"}
+
+
+def generate(key: str, *args) -> None:
+    online.generate(*args) if key == "online" else engine.generate(key, *args)
 
 
 def ffmpeg(*args: str) -> None:
@@ -161,7 +179,7 @@ class Worker:
                 raise engine.Stopped
             mine.update(status="working")
             with tempfile.TemporaryDirectory(prefix="hyph_assist_", ignore_cleanup_errors=True) as tmp:
-                engine.generate("ace", request, Path(tmp), event, self.cancel[i])
+                generate(request.get("engine", "ace"), request, Path(tmp), event, self.cancel[i])
             if not got:
                 raise engine.EngineError("The model didn't write anything. Try again.")
             mine.update(text=got, status="done")
@@ -185,13 +203,16 @@ class Worker:
                 except (RuntimeError, KeyError) as err:
                     reason = "that song was deleted" if isinstance(err, KeyError) else str(err)
                     self.lib.update(song_id, lambda s: s.update(note=f"Made without the music: {reason}"))
-                self.lib.add_take(song_id, n, int(e["seed"]))
+                self.lib.add_take(song_id, n, int(e["seed"]), **({"voice": e["voice"]} if "voice" in e else {}))
+            elif "cost" in e:
+                self.lib.update(song_id, lambda s: s.update(cost=e["cost"]))
             else:
                 self._event(e)
         try:
-            engine.generate(song.get("engine") or song["kind"], request, self.lib.dir(song_id), event, flag)
+            generate(song.get("engine") or song["kind"], request, self.lib.dir(song_id), event, flag)
         except engine.Stopped:
-            return self._end(song_id, "stopped", "You stopped this.")
+            return self._end(song_id, "stopped", "You stopped this." + (
+                " Noiz may still finish it and charge for it." if song.get("engine") == "online" else ""))
         except Exception as e:
             return self._end(song_id, "failed", str(e))
         if not self.lib.get(song_id)["takes"]:
@@ -261,12 +282,19 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
     def state(rev: int = 0):
         from ..separate import available_backend
         now = lib.rev                                    # read before the songs: a change in between is sent again
-        return dict(name=NAME, version=VERSION, setup=installer.state(), now=worker.now, rev=now,
+        setup = installer.state()
+        setup["engines"]["online"] = dict(label="Online songs, remakes and voices", gb=0, vram=0, terms="",
+                                          installed=bool(online.load_key()))
+        return dict(name=NAME, version=VERSION, setup=setup, voices=create.VOICES, now=worker.now, rev=now,
                     items=lib.all() if rev != now else None, shelf=lib.shelf(),
                     folder=str(lib.root), can_split=bool(available_backend()), ffmpeg=bool(shutil.which("ffmpeg")),
                     keys=create.KEYS, languages=create.LANGUAGES, instruments=create.INSTRUMENTS, assist=worker.assist)
 
     def need(key: str):
+        if key == "online":
+            if not online.load_key():
+                raise HTTPException(409, "Add your Noiz key first.")
+            return
         if not engine.installed(key):
             raise HTTPException(409, f"Install the {engine.ENGINES[key].label.lower()} engine first.")
 
@@ -287,6 +315,8 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
                 ask = page.request(sf.info(str(src)).duration) | dict(source=str(src))
             else:
                 ask = page.request()
+            if getattr(page, "sample", "") and key == "online":
+                ask["sample"] = str(worker.path(page.sample, VOICED))
             if getattr(page, "start", "") and kind == "video":
                 ask["start"] = str(worker.path(page.start, ("image",)))
             if getattr(page, "reference", "") and key == "ace":
@@ -299,7 +329,7 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
             raise HTTPException(422, str(e))
         settings = page.model_dump(exclude={"title", "workspace"})
         settings["seed"] = ask["plan"][0]["seed"]
-        item = lib.new("song" if kind == "remake" else kind, page.name(), page.about(), settings, page.workspace, engine=key)
+        item = lib.new({"remake": "song", "voice": "speech"}.get(kind, kind), page.name(), page.about(), settings, page.workspace, engine=key)
         worker.add_item(item, ask)
         return item
 
@@ -307,10 +337,10 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
     async def assist(request: Request):
         try:
             page = create.Assist.model_validate(await request.json())
-            need("ace")
+            need(page.model)
             if worker.assist and worker.assist["status"] in ACTIVE:
                 raise HTTPException(409, "It's still working on the last one.")
-            ask = page.request()
+            ask = page.request() | dict(engine=page.model)
             if page.task == "listen":
                 ask["source"] = str(worker.path(page.source, SOUNDING))
         except ValidationError as e:
@@ -488,6 +518,42 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
             raise HTTPException(409, "Another engine is being installed. Start this one when it's done.")
         installer.start(key)
         return installer.state()
+
+    @app.post("/api/online")
+    def add_key(r: Key):
+        try:
+            online.save_key(r.key)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return {}
+
+    @app.exception_handler(engine.EngineError)
+    async def not_done(_, e):
+        return JSONResponse({"detail": str(e)}, 502)
+
+    @app.get("/api/online/voices")
+    def voices(mine: bool = False, find: str = Query("", max_length=80), page: int = Query(0, ge=0, le=500)):
+        return online.voices(mine, find, page)
+
+    @app.post("/api/online/voices")
+    def add_voice(r: NewVoice):
+        if not r.allowed:
+            raise HTTPException(422, "Confirm that this is your voice, or that you have the person's permission.")
+        return online.add_voice(str(worker.path(r.source, VOICED)), r.start, r.name, r.denoise)
+
+    @app.get("/api/online/voices/{voice}/sample")
+    def hear(voice: str = PathParam(pattern=create.VOICE_ID)):
+        return Response(online.hear(voice), media_type="audio/wav")
+
+    @app.delete("/api/online/voices/{voice}")
+    def drop_voice(voice: str = PathParam(pattern=create.VOICE_ID)):
+        online.drop_voice(voice)
+        return {}
+
+    @app.delete("/api/online")
+    def drop_key():
+        online.forget_key()
+        return {}
 
     @app.post("/api/quit")
     def quit_():
