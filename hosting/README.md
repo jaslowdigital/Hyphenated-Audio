@@ -39,6 +39,7 @@ Open `https://your-domain`. The security certificate is set up by itself the fir
 - **Change the password:** edit `.env` and run `docker compose up -d`. Everyone has to sign in again.
 - **Back up:** everything is in the Docker volume `hyphenated-music-studio_studio`. `docker compose down` keeps it. Adding `-v` deletes it, songs included.
 - **See what's wrong:** `docker compose logs studio web`
+- **"Failed to bind host port":** another program, often a web server, already uses port 80 or 443. `sudo ss -ltnp` shows which. Use a server without another website on it, or see "Without Docker" below to put the studio behind the web server you have.
 
 After 8 wrong passwords, an address has to wait up to 15 minutes. A sign-in lasts 30 days.
 

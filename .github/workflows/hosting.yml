@@ -28,4 +28,6 @@ jobs:
           for i in $(seq 60); do at -f -b jar -o /dev/null https://studio.test.example/api/state && exit 0; sleep 2; done
           exit 1
       - if: always()
-        run: docker compose logs --tail 60
+        run: |
+          docker compose logs --tail 60
+          sudo ss -ltnp
