@@ -7,13 +7,14 @@ const btn = (text, onclick, more = {}) => el("button", { type: "button", onclick
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const ago = t => { const d = (Date.now() / 1000 - t) / 86400; return d < 1 ? "Today" : d < 30 ? `${Math.floor(d)}d` : d < 365 ? `${Math.floor(d / 30)}mo` : `${Math.floor(d / 365)}y`; };
 const P = {
+  queue: "M4 6h16M4 11h16M4 16h8M16 14l5 3.5-5 3.5z", prev: "M6 5v14M19 5.5v13L9 12z", next: "M18 5v14M5 5.5v13L15 12z", shuffle: "M3 7h4l9 10h5M3 17h4l2.5-2.8M13.5 9.8L16 7h5M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5", repeat: "M4 11V9a3 3 0 013-3h13M17 3l3 3-3 3M20 13v2a3 3 0 01-3 3H4M7 21l-3-3 3-3", one: "M4 11V9a3 3 0 013-3h13M17 3l3 3-3 3M20 13v2a3 3 0 01-3 3H4M7 21l-3-3 3-3M11 10.5l1.5-1v5.5", talk: "M4 5h16v11h-8l-4.5 4V16H4zM8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01", share: "M13 5l8 7-8 7v-4c-5 0-8 1.5-10 5 .5-6 4-10.500 10-11z", more: "M12 5h.01M12 12h.01M12 19h.01", vol: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM15.500 9a4 4 0 010 6M18 6.500a8 8 0 010 11", mute: "M4 9.500v5h3.500L12 19V5L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5", radio: "M12 12h.01M8.500 15.500a5 5 0 010-7M15.500 8.500a5 5 0 010 7M5.500 18.500a9 9 0 010-13M18.500 5.500a9 9 0 010 13", get: "M12 4v11M8 11l4 4 4-4M4 19h16", side: "M9 6l6 6-6 6", x: "M6 6l12 12M18 6L6 18",
   up: "M7 11v9H4v-9zM7 12l4-8c1.6 0 2.4 1 2.4 2.4L13 10h5.5a1.8 1.8 0 011.8 2.1l-1.1 6.3a2 2 0 01-2 1.6H7", check: "M5 12.5l4.5 4.5L19 7.5", sort: "M4 6h16M4 12h11M4 18h6", filter: "M4 5h16l-6.3 7.5V19l-3.4-2v-4.5z", list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01", bars: "M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4", grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z", pen: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
   play: "M7 4.5v15l12-7.5z", pause: "M6 5h4.5v14H6zM13.5 5H18v14h-4.5z", down: "M6 9l6 6 6-6", plus: "M12 5v14M5 12h14", trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   save: "M7 4h10v16l-5-4-5 4z", shelf: "M5 4v16M9.5 4v16M14 4v16M17 4.5l3.5 15", big: "M9 4H4v5M15 20h5v-5M4 4l6 6M20 20l-6-6", info: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v5M12 7.6v.2",
   wand: "M4 20L15 9M14 4v3M19 9h3M17.5 6.5l2-2M10 5l1 1M18 13l1 1", again: "M20 11a8 8 0 00-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0014.5 4l1.5-2M20 20v-5h-5", note: "M9 18V5l11-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zM20 16a3 3 0 11-6 0 3 3 0 016 0z",
   folder: "M3 6h6l2 2h10v11H3z", dots: "M5 12h.01M12 12h.01M19 12h.01", star: "M12 3.5l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.8l6.1-.7z", pic: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01", mic: "M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM5 11a7 7 0 0014 0M12 18v3", file: "M12 15V4M8 8l4-4 4 4M4 15v5h16v-5", ear: "M7 9a5 5 0 0110 0c0 4-4 4-4 8a3 3 0 01-5.5 1.6M10 9.5a2 2 0 014 0c0 1.5-1.5 2-1.5 3", stop: "M7 7h10v10H7z",
 };
-const icon = name => { const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); if (name === "play" || name === "pause") s.setAttribute("class", "solid"); if (name === "dots") s.style.strokeWidth = 3; p.setAttribute("d", P[name]); s.append(p); return s; };
+const icon = name => { const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), p = document.createElementNS(NS, "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); if (["prev", "next", "share"].includes(name)) s.style.fill = "currentColor"; if (["play", "pause"].includes(name)) s.setAttribute("class", "solid"); if (name === "dots" || name === "more") s.style.strokeWidth = 3; p.setAttribute("d", P[name]); s.append(p); return s; };
 const ic = (name, label, onclick, more) => el("button", { type: "button", className: "ic", title: label, aria: { label }, onclick, ...more }, icon(name));
 async function api(path, method = "GET", body, raw) {
   const r = await fetch("/api/" + path, { method, headers: body && !raw ? { "Content-Type": "application/json" } : {}, body: raw ? body : body && JSON.stringify(body) });
@@ -132,7 +133,7 @@ function ending() {
     extra: [action("plus", "New playlist", () => act(async () => { const x = await newList(); if (x) { set("workspace", x.title); s.textContent = x.title; } })), d.workspace && action("folder", "No playlist", () => { set("workspace", ""); s.textContent = "Add to playlist"; })].filter(Boolean) }), { className: "chip" });
   return el("section", { className: "card" }, el("div", { className: "line" }, icon("note"), t), el("div", { className: "line" }, icon("folder"), el("span", { className: "name" }, "Save to"), s));
 }
-const media = kinds => S.items.filter(i => kinds.includes(i.kind)).flatMap(i => i.takes.map(t => ({ ref: `${i.id}/${t.n}`, title: i.title, text: `${i.takes.length > 1 ? `Version ${t.n}. ` : ""}${i.about}`, saved: i.created, i, t })));
+const media = kinds => S.items.filter(i => !i.trashed && kinds.includes(i.kind)).flatMap(i => i.takes.map(t => ({ ref: `${i.id}/${t.n}`, title: i.title, text: `${i.takes.length > 1 ? `Version ${t.n}. ` : ""}${i.about}`, saved: i.created, i, t })));
 const nameOf = ref => media(["song", "audio", "sound", "image"]).find(x => x.ref === ref)?.title;
 const songPick = (k, blank) => { const b = btn(nameOf(D[kindNow()][k]) || blank, () => chooser(b, { list: () => media(["song", "audio"]), empty: "Make or add a song first.", pick: x => { set(k, x.ref); draw(); } }), { className: "chip" }); return b; };
 
@@ -143,7 +144,7 @@ const words = s => s.split(/[,;\n]/).map(x => x.trim()).filter(Boolean);
 const addStyles = (...more) => { const have = words(D[kindNow()].styles), low = have.map(x => x.toLowerCase()); for (const m of more) if (!low.includes(m.toLowerCase())) { have.push(m); low.push(m.toLowerCase()); } set("styles", have.join(", ")); draw(); };
 const FILL = [[/hip hop|trap|boom bap|rap/, ["808 bass", "crisp drums", "head-nod groove"]], [/soul|r&b|gospel/, ["warm keys", "deep bass", "stacked harmonies"]], [/country|folk|americana/, ["acoustic guitar", "brushed drums", "storytelling vocal"]], [/house|techno|disco|dance|edm/, ["four on the floor", "bright synths", "danceable"]], [/rock|metal|punk/, ["electric guitar", "live drums", "driving"]], [/jazz|bossa|swing/, ["upright bass", "piano", "brushed drums"]], [/reggae|dancehall|afro/, ["offbeat guitar", "deep bass", "hand percussion"]], [/latin/, ["congas", "nylon guitar", "danceable"]], [/lullaby|ambient|dream/, ["soft pads", "gentle", "slow"]]];
 function complete() { const s = D[kindNow()].styles.toLowerCase(), hit = FILL.find(([r]) => r.test(s)) || [0, ["piano", "bass", "drums"]]; addStyles(...hit[1], ...(/tempo|slow|fast|bpm/.test(s + hit[1].join()) ? [] : ["mid tempo"])); }
-function taste() { const n = {}; for (const i of S.items) if (i.starred && i.kind === "song") for (const t of words(i.settings.styles || "")) { const k = t.toLowerCase(); n[k] = (n[k] || 0) + 1; } return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]); }
+function taste() { const n = {}; for (const i of S.items) if (i.starred && !i.trashed && i.kind === "song") for (const t of words(i.settings.styles || "")) { const k = t.toLowerCase(); n[k] = (n[k] || 0) + 1; } return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]); }
 
 function lyricsCard() {
   const t = text("lyrics", "lyrics", "[Verse]\nWrite your words here, one line at a time\n\n[Chorus]\nPut each part's name in brackets\n\nLeave this empty for an instrumental", V.simple || kindNow() === "remake" ? 9 : 12, 8000);
@@ -440,11 +441,12 @@ function drawProgress() {
   }
 }
 function sounding(s, t) {
-  const c = el("canvas", { onclick: e => play(s, t, e.offsetX / c.clientWidth) }), f = t.finish || {}, can = ["song", "audio"].includes(s.kind), from = s.settings.source && sourceOf(s.settings.source); c._p = t.peaks;
-  const tools = el("div", { className: "tools" }, link("WAV", dl(s, t, "wav")), S.ffmpeg && link("MP3", dl(s, t, "mp3")), f.master && link("Master", dl(s, t, "master")), f.zip && link(f.split ? "Stems and MIDI" : "Finished track", dl(s, t, "zip")), s.engine === "speech" && btn("Use this voice", () => useVoice(s, t)), s.settings.voice && btn("Speak with it", () => useVoice(s, t)), t.score && link("Score MIDI", dl(s, t, "mid")), t.score && btn("Edit score", () => editScore(s, t)), s.kind !== "speech" && btn("Remake", () => goRemake(s, t)), from && btn("Compare", () => compare(s, t, from), { title: `Switch between this and "${from.title}" at the same spot` }), can && !busyNow(f) && btn(f.status === "done" ? "Finish again" : "Finish", () => finish(s, t)), s.kind === "song" && btn("Cover art", () => { Object.assign(D.image, { prompt: `Album cover for "${s.title}": ${s.settings.styles || s.about}`, aspect: "1:1", title: s.title + " cover", workspace: s.workspace }); goVisual("image"); }), can && btn("Video", () => { D.video.music = `${s.id}/${t.n}`; goVisual("video"); }));
-  const r = el("div", { className: "take" }, btn(icon("play"), () => same(s, t) ? toggle() : play(s, t), { className: "pp", aria: { label: `Play ${s.title}, version ${t.n}` } }), c, el("span", { className: "len" }, clock(t.seconds)), tools); r._s = s; r._t = t; c._r = r;
+  const c = el("canvas", { onclick: e => start(s, t, e.offsetX / c.clientWidth) }), f = t.finish || {}, can = ["song", "audio"].includes(s.kind), from = s.settings.source && sourceOf(s.settings.source); c._p = t.peaks;
+  const tools = el("div", { className: "tools" }, link("WAV", dl(s, t, "wav")), S.ffmpeg && link("MP3", dl(s, t, "mp3")), f.master && link("Master", dl(s, t, "master")), f.zip && link(f.split ? "Stems and MIDI" : "Finished track", dl(s, t, "zip")), s.engine === "speech" && btn("Use this voice", () => useVoice(s, t)), s.settings.voice && btn("Speak with it", () => useVoice(s, t)), t.score && link("Score MIDI", dl(s, t, "mid")), t.score && btn("Edit score", () => editScore(s, t)), s.kind !== "speech" && btn("Remake", () => goRemake(s, t)), from && btn("Compare", () => compare(s, t, from), { title: `Switch between this and "${from.title}" at the same spot` }), can && !busyNow(f) && btn(f.status === "done" ? "Finish again" : "Finish", () => finish(s, t)), s.kind === "song" && btn("Cover art", () => coverArt(s)), can && btn("Video", () => musicVideo(s, t)));
+  const r = el("div", { className: "take" }, btn(icon("play"), () => same(s, t) ? toggle() : start(s, t), { className: "pp", aria: { label: `Play ${s.title}, version ${t.n}` } }), c, el("span", { className: "len" }, clock(t.seconds)), tools); r._s = s; r._t = t; c._r = r;
   if (busyNow(f)) { const p = progress(s, t); p.classList.add("wide"); r.append(p); } if (f.status === "failed") r.append(el("p", { className: "msg wide" }, "Finishing failed: " + f.message)); return r;
 }
+const coverArt = s => { Object.assign(D.image, { prompt: `Album cover for "${s.title}": ${s.settings.styles || s.about}`, aspect: "1:1", title: s.title + " cover", workspace: s.workspace }); goVisual("image"); }, musicVideo = (s, t) => { D.video.music = `${s.id}/${t.n}`; goVisual("video"); };
 const goVisual = k => { V.tab = "Visuals"; V.visual = k; saveView(); touched(); draw(); $("panel").scrollTop = 0; $("prompt").focus(); };
 function compare(s, t, x) { const at = cur ? audio.currentTime : 0; if (same(s, t)) play(x.i, x.t, Math.min(1, at / x.t.seconds)); else play(s, t, same(x.i, x.t) ? Math.min(1, at / t.seconds) : 0); }
 async function editScore(s, t) {
@@ -467,14 +469,14 @@ function item(s) {
     page in DEFAULTS && Object.keys(s.settings).length > 0 && btn("Use again", async () => { if (await ask("Replace what's on the page?", `The page will be filled with everything used for "${s.title}".`, "Replace")) again(); }),
     btn("Rename", () => { const i = el("input", { value: s.title, maxLength: 120, className: "rename", aria: { label: "New title" } }); let over = false; const end = ok => { if (over) return; over = true; editing = false; const v = i.value.trim(); if (ok && v && v !== s.title) act(() => api("items/" + s.id, "PATCH", { title: v })); else i.replaceWith(h); }; editing = true; h.replaceWith(i); i.select(); i.onblur = () => end(true); i.onkeydown = e => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); }; }),
     btn("Move to playlist", e => moveMenu(e.currentTarget, [s.id])),
-    busyNow(s) ? btn("Stop", () => act(() => api(`items/${s.id}/stop`, "POST"))) : btn("Delete", async () => { if (await ask("Delete this?", `"${s.title}" and everything made from it will be deleted from this computer. This can't be undone.`, "Delete")) act(async () => { await api("items/" + s.id, "DELETE"); if (cur?.s.id === s.id) unload(); }); })));
+    busyNow(s) ? btn("Stop", () => act(() => api(`items/${s.id}/stop`, "POST"))) : btn("Notes", () => notes(s)), btn("Move to trash", () => trash([s]))));
   return a;
 }
 /* ---------------------------------------------------------------- playlists, sorting, filters and views */
 const picked = new Set(), opened = new Set(); let dragging = false;
 const lib = () => V.lib = { list: "", sort: "new", show: [], hide: true, look: "wave", ...V.lib };
 const setLib = x => { Object.assign(lib(), x); saveView(); drawItems(); };
-const inList = title => S.items.filter(s => s.workspace === title), many = n => `${n} ${n === 1 ? "item" : "items"}`;
+const inList = title => S.items.filter(s => !s.trashed && s.workspace === title), many = n => `${n} ${n === 1 ? "item" : "items"}`;
 const paint = id => { let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; const a = h % 360; return `conic-gradient(from ${h % 90}deg, hsl(${a} 75% 62%), hsl(${(a + 70) % 360} 70% 48%), hsl(${(a + 150) % 360} 65% 58%), hsl(${a} 75% 62%))`; };
 const dot = x => { const i = el("i", { className: "disc" }); i.style.background = paint(x.id); return i; };
 async function newList() { const n = await askName("New playlist", "", "Create", 60); return n && await api("shelf/workspaces", "POST", { title: n }); }
@@ -497,17 +499,20 @@ async function deleteList(x) {
 }
 function drawLists() {
   const L = lib(), all = S.shelf.workspaces; if (L.list && S.setup && !all.some(x => x.id === L.list)) L.list = "";
-  const tab = (x, name) => { const b = btn([x && dot(x), el("span", {}, name)], () => { picked.clear(); setLib({ list: x ? x.id : "" }); }, { className: "tab", title: name, aria: { pressed: L.list === (x ? x.id : "") } }); b.ondragover = e => { if (dragging) { e.preventDefault(); b.classList.add("over"); } }; b.ondragleave = () => b.classList.remove("over"); b.ondrop = e => { e.preventDefault(); const ids = dragging; dragging = false; if (ids) act(() => move(ids, x)); }; return b; };
-  $("lists").replaceChildren(btn([icon("plus"), "New playlist"], () => act(async () => { const x = await newList(); if (x) { lib().list = x.id; saveView(); } }), { className: "tab" }), tab(null, "All songs"), ...all.map(x => tab(x, x.title)));
+  const tab = (x, name) => { const b = btn([x && dot(x), el("span", {}, name)], () => { picked.clear(); setLib({ list: x ? x.id : "", trash: false }); }, { className: "tab", title: name, aria: { pressed: !L.trash && L.list === (x ? x.id : "") } }); b.ondragover = e => { if (dragging) { e.preventDefault(); b.classList.add("over"); } }; b.ondragleave = () => b.classList.remove("over"); b.ondrop = e => { e.preventDefault(); const ids = dragging; dragging = false; if (ids) act(() => move(ids, x)); }; return b; };
+  $("lists").replaceChildren(btn([icon("plus"), "New playlist"], () => act(async () => { const x = await newList(); if (x) { Object.assign(lib(), { list: x.id, trash: false }); saveView(); } }), { className: "tab" }), tab(null, "All songs"), ...all.map(x => tab(x, x.title)));
+  const gone = S.items.filter(s => s.trashed); $("bin").setAttribute("aria-pressed", !!L.trash);
+  if (L.trash) return $("list-head").replaceChildren(el("div", {}, el("h3", {}, "Trash"), el("p", { className: "sub" }, `${many(gone.length)}. They stay here until you delete them.`)), gone.length ? btn([icon("trash"), "Empty trash"], () => destroy(gone), { className: "pill" }) : "");
   const x = all.find(x => x.id === L.list); $("list-head").replaceChildren(...(x ? [dot(x), el("div", {}, el("h3", {}, x.title), el("p", { className: "sub" }, many(inList(x.title).length))), btn([icon("play"), "Play all"], () => playAll(), { className: "pill" }), btn([icon("pen"), "Edit name"], () => editList(x), { className: "pill" }), btn([icon("trash"), "Delete"], () => deleteList(x), { className: "pill" })] : []));
 }
-function playAll() { const q = shown().filter(s => s.takes[0]?.seconds).map(s => [s, s.takes[0]]); if (!q.length) return note("There's nothing to play here yet."); play(...q[0]); upNext = q.slice(1); }
+function playAll() { const q = shown().filter(s => s.takes[0]?.seconds).map(s => [s, s.takes[0]]); if (!q.length) return note("There's nothing to play here yet."); const i = V.player?.shuffle ? Math.floor(Math.random() * q.length) : 0; play(...q[i]); fill(q); }
 const TYPES = { song: ["Songs", s => s.kind === "song" && !s.settings.mode], remake: ["Remakes", s => !!s.settings.mode], speech: ["Speech", s => s.kind === "speech"], voice: ["Saved voices", s => !!s.settings.voice], sound: ["Sounds", s => s.kind === "sound"], audio: ["Your audio", s => s.kind === "audio"], image: ["Images", s => s.kind === "image"], video: ["Video", s => s.kind === "video"] };
 const LIKES = { liked: ["Liked", s => s.starred], disliked: ["Disliked", s => s.disliked] };
 const SORTS = { new: "Newest", old: "Oldest", name: "A to Z", liked: "Liked first", disliked: "Disliked first" }, VIEWS = { list: ["list", "List"], wave: ["bars", "Waveform"], grid: ["grid", "Grid"] };
 function shown() {
   const L = lib(), q = $("search").value.toLowerCase().trim(), list = S.shelf.workspaces.find(x => x.id === L.list), any = (set, s) => { const on = L.show.filter(k => k in set); return !on.length || on.some(k => set[k][1](s)); };
-  const out = S.items.filter(s => (!list || s.workspace === list.title) && any(TYPES, s) && any(LIKES, s) && !(L.hide && s.disliked && !L.show.includes("disliked")) && (!q || [s.title, s.about, s.settings.lyrics, s.settings.script].join(" ").toLowerCase().includes(q)));
+  if (L.trash) return S.items.filter(s => s.trashed);
+  const out = S.items.filter(s => !s.trashed && (!list || s.workspace === list.title) && any(TYPES, s) && any(LIKES, s) && !(L.hide && s.disliked && !L.show.includes("disliked")) && (!q || [s.title, s.about, s.settings.lyrics, s.settings.script].join(" ").toLowerCase().includes(q)));
   const by = { old: (a, b) => a.created - b.created, name: (a, b) => a.title.localeCompare(b.title), liked: (a, b) => !!b.starred - !!a.starred, disliked: (a, b) => !!b.disliked - !!a.disliked }[L.sort]; return by ? out.sort(by) : out;
 }
 const choice = (on, name, text, fn) => btn([icon(name), el("span", {}, text), on && icon("check")], fn, { className: "do tick", aria: { pressed: !!on } });
@@ -519,23 +524,24 @@ const likes = s => [["starred", "Like"], ["disliked", "Dislike"]].map(([k, t]) =
 const pickBox = s => { const i = el("input", { type: "checkbox", className: "pickbox", checked: picked.has(s.id), aria: { label: `Select ${s.title}` } }); i.onchange = () => { i.checked ? picked.add(s.id) : picked.delete(s.id); drawPicked(); }; return i; };
 function drawPicked() {
   const have = new Set(S.items.map(s => s.id)); for (const id of picked) if (!have.has(id)) picked.delete(id);
-  $("picked").hidden = !picked.size; $("picked").replaceChildren(el("strong", {}, `${picked.size} selected`), btn([icon("folder"), "Move to playlist"], e => moveMenu(e.currentTarget, [...picked]), { className: "pill" }), btn("Select all shown", () => { shown().forEach(s => picked.add(s.id)); drawItems(); }, { className: "pill" }), btn("Clear", () => { picked.clear(); drawItems(); }, { className: "pill" }));
+  $("picked").hidden = !picked.size; $("picked").replaceChildren(el("strong", {}, `${picked.size} selected`), btn([icon("folder"), "Move to playlist"], e => moveMenu(e.currentTarget, [...picked]), { className: "pill" }), btn([icon("trash"), "Trash"], () => trash(S.items.filter(s => picked.has(s.id))), { className: "pill" }), btn("Select all shown", () => { shown().forEach(s => picked.add(s.id)); drawItems(); }, { className: "pill" }), btn("Clear", () => { picked.clear(); drawItems(); }, { className: "pill" }));
 }
 const draggable = (n, s) => { n.draggable = true; n.ondragstart = e => { dragging = picked.has(s.id) ? [...picked] : [s.id]; e.dataTransfer.setData("text/plain", s.title); e.dataTransfer.effectAllowed = "move"; }; n.ondragend = () => { dragging = false; drawItems(); }; return n; };
 function small(s) {
-  const t = s.takes[0], sound = t?.seconds, thumb = el("button", { type: "button", className: "thumb" + (sound ? " plays" : ""), aria: { label: sound ? `Play ${s.title}` : `Open ${s.title}` }, onclick() { if (!sound) { opened.add(s.id); drawItems(); } else cur?.s.id === s.id ? toggle() : play(s, t); } }, s.kind === "image" && t ? el("img", { src: url(s, t), alt: "", loading: "lazy" }) : icon(sound ? "play" : s.kind === "video" ? "pic" : "note"), sound && el("span", {}, clock(t.seconds)));
+  const t = s.takes[0], sound = t?.seconds, thumb = el("button", { type: "button", className: "thumb" + (sound ? " plays" : ""), aria: { label: sound ? `Play ${s.title}` : `Open ${s.title}` }, onclick() { if (!sound) { opened.add(s.id); drawItems(); } else cur?.s.id === s.id ? toggle() : start(s, t); } }, coverOf(s) ? [el("img", { src: coverOf(s), alt: "", loading: "lazy" }), sound && icon("play")] : icon(sound ? "play" : s.kind === "video" ? "pic" : "note"), sound && el("span", {}, clock(t.seconds)));
   thumb.style.background = paint(s.id); thumb._s = s;
   const a = el("article", { className: "small" }, pickBox(s), draggable(thumb, s), el("div", { className: "text" }, draggable(el("h3", {}, s.title), s), el("p", { className: "sub" }, [s.settings.mode ? "Remake" : KINDS[s.kind].replace(/s$/, ""), !lib().list && s.workspace, s.about].filter(Boolean).join(" · ")), s.message && el("p", { className: "msg" }, s.message), busyNow(s) && progress(s)),
-    el("div", { className: "tools" }, ...likes(s), s.takes.length > 1 && sound && s.takes.slice(1).map(x => btn(`Version ${x.n}`, () => same(s, x) ? toggle() : play(s, x))), btn("Move", e => moveMenu(e.currentTarget, [s.id])), ic("dots", "More", () => { opened.add(s.id); drawItems(); })));
+    el("div", { className: "tools" }, ...likes(s), s.takes.length > 1 && sound && s.takes.slice(1).map(x => btn(`Version ${x.n}`, () => same(s, x) ? toggle() : start(s, x))), btn("Move", e => moveMenu(e.currentTarget, [s.id])), ic("dots", "More", e => songMenu(e.currentTarget, s, t))));
+  if (s.trashed) { a.querySelector(".pickbox").remove(); a.querySelector(".tools").replaceChildren(btn("Restore", () => act(() => api("items/" + s.id, "PATCH", { trashed: false }))), btn("Delete forever", () => destroy([s]))); }
   return a;
 }
 const day = t => { const d = new Date(t * 1000), n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5); return n < 1 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? d.toLocaleDateString(undefined, { weekday: "long" }) : d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }); };
 function drawItems() {
   if (editing || dragging || [...document.querySelectorAll("#items video")].some(v => !v.paused)) return;
   const L = lib(); drawLists(); drawPicked(); $("sort").replaceChildren(icon("sort"), SORTS[L.sort]); $("filter").replaceChildren(icon("filter"), L.show.length ? `Filter (${L.show.length})` : "Filter"); $("filter").setAttribute("aria-pressed", L.show.length > 0); $("look").replaceChildren(icon(VIEWS[L.look][0]), VIEWS[L.look][1], icon("down"));
-  const show = shown(), dated = L.sort === "new" || L.sort === "old", out = []; let last = ""; $("items").className = L.look;
-  for (const s of show) { const d = day(s.created); if (dated && d !== last) out.push(el("h4", {}, last = d)); const full = L.look === "wave" || opened.has(s.id), a = full ? item(s) : small(s); if (full) draggable(a.querySelector("h3"), s); out.push(a); }
-  $("items").replaceChildren(...out); if (!show.length) $("items").append(el("p", { className: "empty" }, L.list && !$("search").value && !L.show.length ? "Nothing in this playlist. Drag songs onto its name above, or choose Move to playlist under a song." : S.items.length ? "Nothing matches." : "Nothing here yet. What you make shows up here, ready to play and download.")); drawProgress(); drawWaves();
+  const show = shown(), dated = !L.trash && (L.sort === "new" || L.sort === "old"), out = []; let last = ""; $("items").className = L.look;
+  for (const s of show) { const d = day(s.created); if (dated && d !== last) out.push(el("h4", {}, last = d)); const full = !s.trashed && (L.look === "wave" || opened.has(s.id)), a = full ? item(s) : small(s); if (full) draggable(a.querySelector("h3"), s); out.push(a); }
+  $("items").replaceChildren(...out); if (!show.length) $("items").append(el("p", { className: "empty" }, L.trash ? "The trash is empty." : L.list && !$("search").value && !L.show.length ? "Nothing in this playlist. Drag songs onto its name above, or choose Move to playlist under a song." : S.items.length ? "Nothing matches." : "Nothing here yet. What you make shows up here, ready to play and download.")); drawProgress(); drawWaves();
 }
 function drawWaves() {
   const at = cur ? audio.currentTime / (cur.t.seconds || 1) : 0;
@@ -543,19 +549,92 @@ function drawWaves() {
   for (const c of document.querySelectorAll(".take canvas")) { const r = c._r, on = same(r._s, r._t); wave(c, c._p, on ? at : 0, "#ff914d", "#77747d"); r.classList.toggle("cur", !!on); const p = r.querySelector(".pp path"), d = on && !audio.paused ? P.pause : P.play; if (p.getAttribute("d") !== d) p.setAttribute("d", d); }
 }
 
-/* ---------------------------------------------------------------- player */
-const audio = $("audio"); $("play").append(icon("play")); audio.addEventListener("ended", () => { if (upNext.length) { const rest = upNext.slice(1), [s, t] = upNext[0]; play(s, t); upNext = rest; } }); audio.volume = store.get("volume", 1); $("volume").value = audio.volume;
-let until = 0, upNext = []; function play(s, t, at) { until = 0; upNext = []; if (!same(s, t)) { cur = { s, t }; audio.src = url(s, t); $("player").hidden = false; $("p-title").textContent = s.title; $("p-take").textContent = "Version " + t.n; } if (at != null) audio.currentTime = at * t.seconds; audio.play().catch(() => {}); tick(); }
-const toggle = () => audio.paused ? audio.play() : audio.pause(); function unload() { audio.pause(); audio.removeAttribute("src"); cur = null; $("player").hidden = true; }
+/* ---------------------------------------------------------------- player: what's playing, what's next */
+const audio = $("audio"); audio.volume = store.get("volume", 1);
+let until = 0, upNext = [], past = [], context = []; const isIn = (list, [s, t]) => list.findIndex(x => x[0].id === s.id && x[1].n === t.n);
+const pl = () => V.player = { shuffle: false, repeat: "off", ...V.player }, mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+function play(s, t, at) { until = 0; if (!same(s, t)) { if (cur) past.push([cur.s, cur.t]); upNext = []; cur = { s, t }; audio.src = url(s, t); $("player").hidden = false; drawPlayer(); } if (at != null) audio.currentTime = at * t.seconds; audio.play().catch(() => {}); tick(); }
+function fill(list) { context = list; const i = isIn(list, [cur.s, cur.t]), rest = list.filter((x, n) => n !== i); upNext = pl().shuffle ? mix(rest) : list.slice(i + 1); drawQueue(); }
+function start(s, t, at) { const again = same(s, t); play(s, t, at); if (!again) { const q = shown().filter(x => x.takes[0]?.seconds).map(x => x.id === s.id ? [s, t] : [x, x.takes[0]]); fill(q); } }         // the rest of what's on screen comes after it
+function jump(x, rest) { play(...x); upNext = rest; drawQueue(); }
+const alive = x => S.items.some(s => s.id === x[0].id && !s.trashed);
+function next(byItself) {
+  if (!cur) return; if (byItself && pl().repeat === "one") { audio.currentTime = 0; return audio.play(); } upNext = upNext.filter(alive);
+  if (!upNext.length && pl().repeat === "all") { const all = context.filter(alive); upNext = pl().shuffle ? mix(all) : all; if (upNext.length === 1 && same(...upNext[0])) { audio.currentTime = 0; return audio.play(); } }
+  if (upNext.length) jump(upNext[0], upNext.slice(1)); else if (!byItself) note("That's the end of the queue.");
+}
+function previous() { past = past.filter(alive); if (audio.currentTime > 3 || !past.length) { audio.currentTime = 0; return; } const x = past.pop(), was = [cur.s, cur.t], rest = [was, ...upNext]; jump(x, rest); past.pop(); }
+const toggle = () => audio.paused ? audio.play() : audio.pause(); function unload() { audio.pause(); audio.removeAttribute("src"); cur = null; upNext = []; past = []; $("player").hidden = true; }
 function tick() {
   if (until && audio.currentTime >= until) { until = 0; audio.pause(); }
-  if (cur) { const d = cur.t.seconds, at = audio.currentTime, w = $("wave"); wave(w, cur.t.peaks, at / d, "#1a1110", "#b9602f"); $("time").textContent = `${clock(at)} / ${clock(d)}`; w.setAttribute("aria-valuemax", d); w.setAttribute("aria-valuenow", Math.round(at)); w.setAttribute("aria-valuetext", clock(at)); $("play").querySelector("path").setAttribute("d", audio.paused ? P.play : P.pause); $("play").setAttribute("aria-label", audio.paused ? "Play" : "Pause"); }
+  if (cur) { const d = cur.t.seconds, at = Math.min(d, audio.currentTime), k = $("seek"); k.max = d; k.value = at; k.style.setProperty("--p", at / d * 100 + "%"); k.setAttribute("aria-valuetext", `${clock(at)} of ${clock(d)}`); $("p-at").textContent = clock(at); $("p-end").textContent = clock(d); const b = $("play"); if (b) { b.querySelector("path").setAttribute("d", audio.paused ? P.play : P.pause); b.title = audio.paused ? "Play" : "Pause"; b.setAttribute("aria-label", b.title); } }
   drawWaves();
 }
-for (const e of ["timeupdate", "play", "pause", "seeked", "ended"]) audio.addEventListener(e, tick);
-$("play").onclick = toggle; $("wave").onclick = e => { audio.currentTime = e.offsetX / $("wave").clientWidth * cur.t.seconds; }; $("wave").onkeydown = e => { const d = { ArrowLeft: -5, ArrowRight: 5 }[e.key]; if (d) { e.preventDefault(); audio.currentTime = Math.max(0, audio.currentTime + d); } };
-$("volume").oninput = e => { audio.volume = +e.target.value; store.set("volume", audio.volume); };
+for (const e of ["timeupdate", "play", "pause", "seeked", "ended"]) audio.addEventListener(e, tick); audio.addEventListener("ended", () => next(true));
+$("seek").oninput = e => { audio.currentTime = +e.target.value; };
 addEventListener("keydown", e => { if (e.code === "Space" && cur && !e.target.closest("input,textarea,button,a,select,summary,dialog,video")) { e.preventDefault(); toggle(); } }); addEventListener("resize", () => { tick(); refresh(); });
+const coverOf = s => { if (s.kind === "image" && s.takes[0]) return url(s, s.takes[0]); const c = S.items.find(i => i.kind === "image" && !i.trashed && i.takes[0] && i.title === s.title + " cover"); return c && url(c, c.takes[0]); };
+const artwork = s => { const i = el("i", { className: "pic" }); i.style.background = coverOf(s) ? `center/cover url("${coverOf(s)}")` : paint(s.id); return i; };
+function drawPlayer() {
+  if (!cur) return; const { s, t } = cur, m = pl(), on = (pressed, more = {}) => ({ className: "ic " + (more.k || ""), aria: { label: more.label, pressed: !!pressed } });
+  const pic = artwork(s); pic.id = "p-pic"; $("p-pic").replaceWith(pic); $("p-title").textContent = s.title; $("p-take").textContent = [s.takes.length > 1 && `Version ${t.n}`, s.about].filter(Boolean).join(" · ");
+  $("p-main").replaceChildren(
+    ic("shuffle", "Shuffle", () => { m.shuffle = !m.shuffle; V.player = m; saveView(); const i = isIn(context, [s, t]); upNext = m.shuffle ? mix(upNext) : upNext.sort((a, b) => isIn(context, a) - isIn(context, b)).filter(x => i < 0 || isIn(context, x) !== i); drawPlayer(); }, on(m.shuffle, { label: "Shuffle" })),
+    ic("prev", "Previous", previous), ic("play", "Play", toggle, { id: "play", className: "ic big" }), ic("next", "Next", () => next()),
+    ic(m.repeat === "one" ? "one" : "repeat", "Repeat", () => { m.repeat = { off: "all", all: "one", one: "off" }[m.repeat]; V.player = m; saveView(); drawPlayer(); }, on(m.repeat !== "off", { label: { off: "Repeat is off", all: "Repeating the queue", one: "Repeating this song" }[m.repeat] })));
+  for (const b of $("p-main").children) b.title = b.getAttribute("aria-label");
+  $("p-more").replaceChildren(ic("queue", "Queue", e => showQueue(e.currentTarget), { id: "p-queue" }), ...likes(s), ic("talk", "Notes", () => notes(cur.s), { className: "ic" + (s.notes ? " has" : "") }), ic("share", "Share", e => share(e.currentTarget, cur.s, cur.t)), ic("more", "More", e => songMenu(e.currentTarget, cur.s, cur.t)), ic(audio.muted || !audio.volume ? "mute" : "vol", "Volume", e => volume(e.currentTarget), { id: "p-vol" }), ic("info", "Song details", () => details(cur.s, cur.t)));
+  tick(); drawQueue();
+}
+function volume(anchor) {
+  const draw = () => { const n = ic(audio.muted || !audio.volume ? "mute" : "vol", "Volume", e => volume(e.currentTarget), { id: "p-vol" }); $("p-vol").replaceWith(n); store.set("volume", audio.volume); m.textContent = audio.muted ? "Unmute" : "Mute"; };
+  const r = el("input", { type: "range", min: 0, max: 1, step: 0.02, value: audio.volume, aria: { label: "Volume" }, oninput() { audio.volume = +r.value; audio.muted = false; draw(); } }), m = btn(audio.muted ? "Unmute" : "Mute", () => { audio.muted = !audio.muted; draw(); }, { className: "pill" });
+  pop(anchor, el("div", { className: "loud" }, r, m));
+}
+let queueBox = null;
+const queueRow = (x, fn, drop) => el("div", { className: "entry" }, el("button", { type: "button", className: "pick queued", onclick: fn }, artwork(x[0]), el("span", { className: "what" }, el("strong", {}, x[0].title), el("span", {}, [x[0].takes.length > 1 && `Version ${x[1].n}`, x[0].about].filter(Boolean).join(" · ")))), drop && ic("x", `Take ${x[0].title} out of the queue`, drop));
+function drawQueue() {
+  if (!queueBox?.isConnected || !$("pop").matches(":popover-open") || !cur) return;
+  queueBox.replaceChildren(el("div", { className: "row" }, el("h2", {}, "Queue"), ic("x", "Close", shut)), el("h3", {}, "Now playing"), queueRow([cur.s, cur.t], toggle), el("div", { className: "row" }, el("h3", {}, "Next up"), upNext.length > 0 && btn("Clear", () => { upNext = []; drawQueue(); }, { className: "quiet" })),
+    ...(upNext.length ? upNext.slice(0, 100).map((x, i) => queueRow(x, () => jump(x, upNext.slice(i + 1)), () => { upNext = upNext.filter(y => y !== x); drawQueue(); })) : [el("p", {}, "Nothing is next. Add songs with Add to queue in a song's menu.")]));
+}
+function showQueue(anchor) { queueBox = el("div", { className: "queue" }); pop(anchor, queueBox); drawQueue(); pop(anchor, queueBox); }
+function enqueue(s, t, first) { if (!cur) return start(s, t); first ? upNext.unshift([s, t]) : upNext.push([s, t]); if (isIn(context, [s, t]) < 0) context.push([s, t]); note(first ? `${s.title} plays next.` : `Added ${s.title} to the queue.`); drawQueue(); }
+function radio(s, t) {                                // songs in your library that sound alike, by their style words
+  const bag = x => new Set(`${x.settings.styles || ""} ${x.about}`.toLowerCase().match(/[\p{L}\d]{3,}/gu) || []), mine = bag(s), q = S.items.filter(x => x.id !== s.id && !x.trashed && !x.disliked && ["song", "audio"].includes(x.kind) && x.takes[0]?.seconds).map(x => [[...bag(x)].filter(w => mine.has(w)).length + (x.starred ? 0.5 : 0), x]).filter(x => x[0] >= 1).sort((a, b) => b[0] - a[0]).slice(0, 30).map(x => [x[1], x[1].takes[0]]);
+  play(s, t); context = [[s, t], ...q]; upNext = pl().shuffle ? mix(q) : q; drawQueue(); note(q.length ? `Playing ${s.title} and ${q.length} more like it from your library.` : "No other songs in your library share its style yet.");
+}
+
+/* ---------------------------------------------------------------- one song: menu, share, notes, details, trash */
+async function notes(s) { const i = el("textarea", { className: "field notes", value: s.notes || "", maxLength: 8000, placeholder: "What works, what to fix, who it's for", aria: { label: "Notes" } }), p = dialog(false, el("h2", {}, `Notes on "${s.title}"`), i, ends("Save notes")); i.focus(); if (await p === "ok") act(async () => { await api("items/" + s.id, "PATCH", { notes: i.value.trim() }); note("Notes saved."); }); }
+function details(s, t) {
+  const x = s.settings, rows = [["Made", new Date(s.created * 1000).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })], ["Engine", ENGINE[s.engine]], ["Playlist", s.workspace], ["Length", t?.seconds && clock(t.seconds)], ["Version", s.takes.length > 1 && t && `${t.n} of ${s.takes.length}`], ["Style", x.styles || x.sound || x.prompt || x.tone], ["Left out", x.exclude], ["Tempo", x.bpm && `${x.bpm} BPM`], ["Key", x.key], ["Seed", t?.seed]].filter(r => r[1] || (r[0] === "Seed" && r[1] === 0));
+  dialog(false, el("div", { className: "row" }, artwork(s), el("h2", {}, s.title)), el("dl", {}, rows.map(([k, v]) => [el("dt", {}, k), el("dd", {}, String(v))])), ...(x.lyrics || x.script ? [el("pre", {}, x.lyrics || x.script)] : []), ...(s.notes ? [el("h3", {}, "Notes"), el("pre", {}, s.notes)] : []), ends("Close", ""));
+}
+const words1 = s => [s.title, s.settings.styles, s.settings.lyrics || s.settings.script].filter(Boolean).join("\n\n");
+function share(anchor, s, t) {
+  const kind = S.ffmpeg ? "mp3" : "wav", type = kind === "mp3" ? "audio/mpeg" : "audio/wav"; let can = false; try { can = navigator.canShare?.({ files: [new File(["x"], "x." + kind, { type })] }); } catch {}
+  const send = async () => { note("Getting the file ready"); try { const r = await fetch(dl(s, t, kind)); if (!r.ok) throw new Error("The file couldn't be made."); const data = { title: s.title, files: [new File([await r.blob()], `${s.title.replace(/[^\p{L}\d ._-]/gu, "") || "song"}.${kind}`, { type })] }; note(""); try { await navigator.share(data); } catch (e) { if (e.name === "NotAllowedError" && await ask("Ready to share", `"${s.title}" is ready.`, "Share it")) await navigator.share(data); else if (e.name !== "AbortError" && e.name !== "NotAllowedError") throw e; } } catch (e) { if (e.name !== "AbortError") tell("That didn't work", e.message); } };
+  pop(anchor, el("p", {}, "Your songs are private, so there's no public link. Send the song itself."), can && action("share", `Send the ${kind.toUpperCase()} to an app or person`, send), grab("get", `Download the ${kind.toUpperCase()} to send`, dl(s, t, kind)), action("file", "Copy the title, style and words", async () => { try { await navigator.clipboard.writeText(words1(s)); note("Copied."); } catch { tell("That didn't work", "Your browser didn't allow copying."); } }));
+}
+const grab = (i, name, href) => el("a", { className: "do", href, download: "", onclick: () => setTimeout(shut) }, icon(i), name);
+function trash(list) { act(async () => { for (const s of list) await api("items/" + s.id, "PATCH", { trashed: true }); list.forEach(s => picked.delete(s.id)); note(`Moved ${list.length === 1 ? list[0].title : many(list.length)} to the trash.`); }); }
+async function destroy(list) { if (await ask(list.length === 1 ? `Delete "${list[0].title}" forever?` : `Delete ${many(list.length)} forever?`, "Every version and everything made from it is deleted from this computer. This can't be undone.", "Delete forever")) act(async () => { for (const s of list) await api("items/" + s.id, "DELETE"); }); }
+function songMenu(anchor, s, t) {
+  const sound = !!t?.seconds, can = ["song", "audio"].includes(s.kind) && sound, f = t?.finish || {}, from = s.settings.source && sourceOf(s.settings.source), page = s.settings.mode ? "remake" : s.kind, top = () => songMenu(anchor, s, t);
+  const more = (i, name, ...kids) => { kids = kids.filter(Boolean); return kids.length > 0 && btn([icon(i), el("span", {}, name), icon("side")], () => pop(anchor, btn([icon("side"), name], top, { className: "do back" }), ...kids), { className: "do tick" }); }, line = () => el("hr");
+  pop(anchor, ...[
+    more("again", "Remake", sound && s.kind !== "speech" && action("again", "Remake this", () => goRemake(s, t)), page in DEFAULTS && Object.keys(s.settings).length > 0 && action("note", "Use its settings again", async () => { if (await ask("Replace what's on the page?", `The page will be filled with everything used for "${s.title}".`, "Replace")) reuse(s); }), from && action("play", "Compare with the original", () => compare(s, t, from))),
+    more("pen", "Edit", action("pen", "Rename", async () => { const n = await askName("Rename", s.title, "Save", 120); if (n && n !== s.title) act(() => api("items/" + s.id, "PATCH", { title: n })); }), t?.score && action("note", "Edit score", () => editScore(s, t)), can && !busyNow(f) && action("wand", f.status === "done" ? "Finish again" : "Finish", () => finish(s, t))),
+    line(), sound && btn([icon("share"), "Share"], () => share(anchor, s, t), { className: "do" }),
+    can && more("pic", "Create visual", action("pic", "Cover art", () => coverArt(s)), action("play", "Music video", () => musicVideo(s, t))),
+    t && more("get", "Download", ...(sound ? [grab("get", "WAV", dl(s, t, "wav")), S.ffmpeg && grab("get", "MP3", dl(s, t, "mp3")), f.master && grab("get", "Master", dl(s, t, "master")), f.zip && grab("get", f.split ? "Stems and MIDI" : "Finished track", dl(s, t, "zip")), t.score && grab("get", "Score MIDI", dl(s, t, "mid"))] : [grab("get", s.kind === "video" ? "MP4" : "PNG", dl(s, t, s.kind === "video" ? "mp4" : "png"))])),
+    action("talk", s.notes ? "Edit notes" : "Add notes", () => notes(s)), action("info", s.kind === "song" ? "Song details" : "Details", () => details(s, t)), lib().look !== "wave" && !opened.has(s.id) && action("big", "Show all its controls", () => { opened.add(s.id); drawItems(); }),
+    line(), sound && action("play", "Play next", () => enqueue(s, t, true)), sound && action("queue", "Add to queue", () => enqueue(s, t)), btn([icon("plus"), "Add to playlist"], () => moveMenu(anchor, [s.id]), { className: "do" }), can && action("radio", "Song radio", () => radio(s, t)),
+    line(), action("trash", "Move to trash", () => trash([s])),
+  ].filter(Boolean));
+}
+$("bin").append(icon("trash")); $("bin").onclick = () => { picked.clear(); setLib({ trash: !lib().trash }); };
 
 /* ---------------------------------------------------------------- finish, about, quit */
 async function finish(s, t) {
@@ -576,7 +655,7 @@ let timer, first = true;
 async function poll() {
   clearTimeout(timer); if (gone) return;
   try {
-    const d = await api("state?rev=" + (S.rev || 0)); if (!d.items) d.items = S.items; const fresh = d.rev !== S.rev, had = JSON.stringify([S.now?.song, S.setup?.installing]); S = d;
+    const d = await api("state?rev=" + (S.rev || 0)); if (!d.items) d.items = S.items; const fresh = d.rev !== S.rev, had = JSON.stringify([S.now?.song, S.setup?.installing]); S = d; if (fresh && cur) { const now = S.items.find(x => x.id === cur.s.id); if (!now || now.trashed) unload(); else { cur.s = now; drawPlayer(); } }
     if (first) { await loadSettings(); first = false; draw(); } else { drawSetup(); if (had !== JSON.stringify([S.now?.song, S.setup.installing])) drawBar(); }
     helped(); fresh ? drawItems() : drawProgress(); if ($("note").textContent.startsWith("Lost")) note("");
   } catch (e) { if (e instanceof TypeError && !/fetch|network/i.test(e.message)) console.error(e); note("Lost contact with the program. Start it again from the desktop icon.", true); }

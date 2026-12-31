@@ -34,6 +34,8 @@ class Edit(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=120)
     starred: bool | None = None
     disliked: bool | None = None
+    trashed: bool | None = None
+    notes: str | None = Field(None, max_length=8000)
     workspace: str | None = Field(None, max_length=60)
 
 
@@ -491,11 +493,17 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         lib.change_shelf(lambda d: d.update({shelf: [x for x in d[shelf] if x["id"] != entry]}))
         return {}
 
+    def not_busy(s):
+        if s["status"] in ACTIVE or any((t.get("finish") or {}).get("status") in ACTIVE for t in s["takes"]):
+            raise HTTPException(409, "This is still being worked on. Stop it or let it finish first.")
+
     @app.patch("/api/items/{song_id}")
     def edit(song_id: str, e: Edit):
         new = e.model_dump(exclude_none=True)
         if new.get("workspace") and not lib.has_playlist(new["workspace"]):
             raise HTTPException(404, "That playlist isn't there anymore.")
+        if new.get("trashed"):
+            not_busy(lib.get(song_id))
         if new.get("starred"):
             new["disliked"] = False
         elif new.get("disliked"):
@@ -533,9 +541,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
 
     @app.delete("/api/items/{song_id}")
     def delete(song_id: str):
-        s = lib.get(song_id)
-        if s["status"] in ACTIVE or any((t.get("finish") or {}).get("status") in ACTIVE for t in s["takes"]):
-            raise HTTPException(409, "This is still being worked on. Stop it or let it finish first.")
+        not_busy(lib.get(song_id))
         lib.delete(song_id)
         return {}
 

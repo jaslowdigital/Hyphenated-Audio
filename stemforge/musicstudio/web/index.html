@@ -31,6 +31,7 @@
       <button id="sort" class="pill" type="button"></button>
       <button id="filter" class="pill" type="button"></button>
       <button id="look" class="pill" type="button"></button>
+      <button id="bin" class="ic" type="button" aria-label="Trash" title="Trash"></button>
     </div>
     <nav id="lists" aria-label="Playlists"></nav>
     <div id="list-head"></div>
@@ -40,11 +41,12 @@
 </main>
 
 <footer id="player" hidden>
-  <button id="play" type="button" aria-label="Play"></button>
-  <div class="what"><strong id="p-title"></strong><span id="p-take"></span></div>
-  <canvas id="wave" tabindex="0" role="slider" aria-label="Position" aria-valuemin="0"></canvas>
-  <span id="time"></span>
-  <label class="vol">Volume <input id="volume" type="range" min="0" max="1" step="0.02" value="1"></label>
+  <div class="who"><i id="p-pic"></i><div class="what"><strong id="p-title"></strong><span id="p-take"></span></div></div>
+  <div class="deck">
+    <div id="p-main"></div>
+    <div class="track"><span id="p-at"></span><input id="seek" type="range" min="0" step="0.1" aria-label="Position"><span id="p-end"></span></div>
+  </div>
+  <div id="p-more"></div>
   <audio id="audio" preload="metadata"></audio>
 </footer>
 

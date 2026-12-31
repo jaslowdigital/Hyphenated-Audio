@@ -791,3 +791,14 @@ def test_like_or_dislike(client):
     assert s["disliked"] and not s["starred"]
     s = put(starred=True)
     assert s["starred"] and not s["disliked"]
+
+
+def test_trash_and_notes(client):
+    i = client.post("/api/create/song", json={**SONG, "versions": 1, "lyrics": "@slow"}).json()["id"]
+    wait(client, i, lambda s: s["status"] == "working")
+    assert client.patch(f"/api/items/{i}", json=dict(trashed=True)).status_code == 409           # not while it's being made
+    client.post(f"/api/items/{i}/stop")
+    wait(client, i, lambda s: s["status"] not in ("queued", "working"))
+    s = client.patch(f"/api/items/{i}", json=dict(trashed=True, notes="louder drums")).json()
+    assert s["trashed"] and s["notes"] == "louder drums"
+    assert not client.patch(f"/api/items/{i}", json=dict(trashed=False)).json()["trashed"]
