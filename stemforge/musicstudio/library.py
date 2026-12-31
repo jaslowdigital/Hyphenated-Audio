@@ -1,0 +1,154 @@
+"""Songs on disk. Each song is a folder with song.json and one WAV per take, so everything stays readable without
+the program. Default place: Music/Hyphenated Music Studio (change it with HYPHENATED_SONGS)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import shutil
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{6}$")
+PEAKS = 480
+ACTIVE = ("queued", "working")
+SHELVES = ("lyrics", "styles", "voices", "characters", "workspaces")
+
+
+def default_root() -> Path:
+    env = os.environ.get("HYPHENATED_SONGS")
+    return Path(env) if env else Path.home() / "Music" / "Hyphenated Music Studio"
+
+
+def peaks(path: Path, n: int = PEAKS) -> list[float]:
+    """n values from 0 to 1 for drawing the waveform, read in blocks so long songs don't fill memory."""
+    with sf.SoundFile(str(path)) as f:
+        size = max(1, -(-f.frames // n))
+        p = [float(np.max(np.abs(b))) if len(b) else 0.0 for b in f.blocks(size, dtype="float32")]
+    top = max(p, default=0.0) or 1.0
+    return [round(v / top, 3) for v in p]
+
+
+def safe_name(title: str) -> str:
+    """A title as a file name that works on Windows, Mac and Linux."""
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", title).strip(" .")[:80]
+    if re.fullmatch(r"(?i)(con|prn|aux|nul|com\d|lpt\d)", s):
+        s += " song"
+    return s or "song"
+
+
+class Library:
+    def __init__(self, root: Path | None = None):
+        self.root = Path(root or default_root())
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+        self.rev = int(time.time() * 1000)       # goes up with every change, so the page only reloads what's new
+        for s in self.all():                      # a song that was being made when the program closed
+            changed = False
+            if s["status"] in ACTIVE:
+                s.update(status="failed" if not s["takes"] else "done", message="Stopped when the program closed.")
+                changed = True
+            for t in s["takes"]:
+                if (t.get("finish") or {}).get("status") in ACTIVE:
+                    t["finish"] = {"status": "failed", "message": "Stopped when the program closed."}
+                    changed = True
+            if changed:
+                self.save(s)
+
+    def dir(self, song_id: str) -> Path:
+        if not ID.match(song_id):
+            raise KeyError(song_id)
+        return self.root / song_id
+
+    def new(self, kind: str, title: str, about: str, settings: dict, workspace: str = "", status="queued",
+            engine: str = "") -> dict:
+        """kind: song, speech, sound, image, video, or audio (your own recording). about: the line under the title.
+        settings: what was on the page, so it can be put back there."""
+        song = dict(id=time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(3), kind=kind, title=title, about=about,
+                    settings=settings, engine=engine, workspace=workspace, created=time.time(), starred=False, status=status,
+                    message="", takes=[])
+        self.dir(song["id"]).mkdir(parents=True)
+        self.save(song)
+        return song
+
+    def save(self, song: dict) -> None:
+        with self.lock:
+            p = self.dir(song["id"]) / "song.json"
+            tmp = p.with_suffix(".tmp")
+            tmp.write_text(json.dumps(song, indent=1, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, p)                    # never leaves a half-written song.json
+            self.rev += 1
+
+    def get(self, song_id: str) -> dict:
+        with self.lock:
+            try:
+                return json.loads((self.dir(song_id) / "song.json").read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                raise KeyError(song_id) from None
+
+    def update(self, song_id: str, change) -> dict:
+        """Read, change(song), save, as one step."""
+        with self.lock:
+            s = self.get(song_id)
+            change(s)
+            self.save(s)
+            return s
+
+    def all(self) -> list[dict]:
+        out = []
+        for d in sorted(self.root.iterdir(), reverse=True):
+            if ID.match(d.name):
+                try:
+                    out.append(self.get(d.name))
+                except (KeyError, ValueError):
+                    continue
+        return out
+
+    def take(self, song: dict, n: int) -> dict:
+        for t in song["takes"]:
+            if t["n"] == n:
+                return t
+        raise KeyError(f"take {n}")
+
+    def add_take(self, song_id: str, n: int, seed: int | None) -> dict:
+        p = next(p for p in sorted(self.dir(song_id).glob(f"take_{n}.*")) if p.suffix in (".wav", ".png", ".mp4"))
+        t = dict(n=n, file=p.name, seed=seed)
+        if p.suffix == ".wav":
+            t.update(seconds=round(sf.info(str(p)).duration, 2), peaks=peaks(p))
+            if p.with_suffix(".abc").is_file():
+                t["score"] = True
+        return self.update(song_id, lambda s: s["takes"].append(t))
+
+    # ---- things you save to use again: lyrics, styles, voices, characters, and your workspaces
+
+    def shelf(self) -> dict:
+        with self.lock:
+            try:
+                d = json.loads((self.root / "shelf.json").read_text(encoding="utf-8"))
+            except (FileNotFoundError, ValueError):
+                d = {}
+            return {k: d.get(k, []) for k in SHELVES}
+
+    def change_shelf(self, change) -> dict:
+        with self.lock:
+            d = self.shelf()
+            change(d)
+            tmp = self.root / "shelf.tmp"
+            tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, self.root / "shelf.json")
+            self.rev += 1
+            return d
+
+    def delete(self, song_id: str) -> None:
+        with self.lock:
+            d = self.dir(song_id)
+            if not d.is_dir():
+                raise KeyError(song_id)
+            shutil.rmtree(d)
+            self.rev += 1

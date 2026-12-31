@@ -1,0 +1,247 @@
+"""The engines: open models for songs, speech, sounds, images and video, every one in its own environment under
+engines/studio-*. Code and weights are Apache-2.0 or MIT, except YuE2's weights (see `terms`).
+
+An engine runs as a separate process, so its library versions can't disturb the rest of the system, stopping work is
+just ending the process, and its memory is free again afterwards. Once installed they never use the internet.
+The scripts in runners/ print one JSON object per line; everything else they print is kept as a log.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+from collections import deque
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ENGINES_ROOT = Path(os.environ.get("HYPHENATED_ENGINES", ROOT / "engines"))
+RUNNERS = Path(__file__).with_name("runners")
+WIN = os.name == "nt"
+READY = "ready.json"            # written by the installer when every part is in place
+
+HEARTLIB = "https://github.com/HeartMuLa/heartlib/archive/4406d1edaddbc0e0adcc94c1206e49c355be6f75.zip"
+PARLER = "https://github.com/huggingface/parler-tts/archive/d108732cd57788ec86bc857d99a6cabd66663d68.zip"
+AUDIOTOOLS = "https://github.com/descriptinc/audiotools/archive/348ebf2034ce24e2a91a553e3171cb00c0c71678.zip"
+ACE = "https://github.com/ACE-Music/ACE-Step-1.5/archive/2e59c9d00d62c86ddb3d3b779203a20663f001f7.zip"
+YUE = "https://github.com/multimodal-art-projection/YuE/archive/1116bea76032bee5668e5f097294d082fa0b84f0.zip"
+CHATTERBOX = "https://github.com/resemble-ai/chatterbox/archive/cc812d31d4a9b05452a1b906b086f5417a4cbd4a.zip"
+PERTH = "https://github.com/resemble-ai/Perth/archive/ff1c8ac55a976971245cdd53c18d6131ca00d993.zip"
+MOSS = "https://github.com/OpenMOSS/MOSS-TTS/archive/6d24d68d3cb785c9ce8b627e18e1ae83c162c7f0.zip"
+
+
+@dataclass
+class Engine:
+    key: str
+    label: str                  # what it makes
+    gb: int                     # disk space, environment and models together (rounded up)
+    vram: int                   # graphics memory it's comfortable with
+    python: str
+    torch: list[str]
+    packages: list[str]
+    models: dict[str, tuple]    # folder under models/ -> (Hugging Face repository, exact version, files or None)
+    check: str                  # module that must import when the install is done
+    no_deps: list[str] = field(default_factory=list)
+    terms: str = ""             # shown, and must be accepted, before installing
+
+    @property
+    def dir(self) -> Path:
+        return ENGINES_ROOT / f"studio-{self.key}"
+
+    @property
+    def model_dir(self) -> Path:
+        return self.dir / "models"
+
+
+_TORCH27 = ["torch==2.7.1", "torchaudio==2.7.1", "torchvision==0.22.1"]
+_TORCH29 = ["torch==2.9.0", "torchaudio==2.9.0", "torchvision==0.24.0"]
+_DIFFUSERS = ["diffusers==0.37.1", "transformers==4.57.1", "accelerate==1.12.0", "safetensors", "sentencepiece",
+              "protobuf", "ftfy", "pillow", "huggingface-hub"]
+
+YUE_TERMS = ("This model is YuE2. Its makers let individual musicians and creators use it free, and sell the songs they make "
+             "with it. A company needs a commercial license from them first. It can't be used for anything illegal, "
+             "harmful or deceptive. Full terms: github.com/multimodal-art-projection/YuE, file MODEL_LICENSE.")
+
+ENGINES = {e.key: e for e in [
+    # nano-vllm, gradio and the training tools it lists aren't needed here
+    Engine("ace", "Fast songs and remakes", 28, 8, "3.11", _TORCH27,
+           ["numpy", "scipy", "soundfile", "transformers==4.57.1", "diffusers==0.37.1", "accelerate==1.12.0", "loguru",
+            "einops==0.8.1", "pyyaml", "toml", "tqdm", "diskcache", "peft==0.18.0", "vector-quantize-pytorch==1.27.15",
+            "pytorch-wavelets==1.3.0", "pywavelets", "setuptools<72", "huggingface-hub"],
+           {".": ("ACE-Step/Ace-Step1.5", "19671f406d603126926c1b7e2adc169acbcade22", None),
+            "acestep-v15-sft": ("ACE-Step/acestep-v15-sft", "c410d249e71ea9385a7b586865e65b1473e1098d", None),
+            "acestep-v15-base": ("ACE-Step/acestep-v15-base", "e432212fec32b8965a14ffa57ae653438d6abd14", None)},
+           "acestep.inference", [f"ace-step @ {ACE}"]),
+    Engine("yue", "Composer songs", 17, 16, "3.12", ["torch==2.10.0"],
+           ["transformers==4.57.6", "huggingface-hub==0.36.2", "safetensors==0.7.0", "tiktoken==0.12.0", "numpy==2.2.6",
+            "soundfile==0.13.1", "accelerate==1.13.0"],
+           {"YuE2-3B": ("m-a-p/YuE2-3B", "8f24312f187763b9854adeec87e437e2b03bbff1",
+                        ["*.json", "*.safetensors", "*.tiktoken", "*.py", "LICENSE", "THIRD_PARTY_NOTICES.md"]),
+            "YuE2-Vae": ("m-a-p/YuE2-Vae", "9a63959a7e34304bd31ef7bf9940ba03ee978c51",
+                         ["*.json", "*.safetensors", "*.py", "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*"])},
+           "yue2", [f"yue2-infer @ {YUE}"], YUE_TERMS),
+    Engine("song", "Classic songs", 31, 12, "3.11", _TORCH27,
+           ["numpy==2.0.2", "tqdm", "transformers==4.57.0", "tokenizers==0.22.1", "accelerate==1.12.0",
+            "einops==0.8.1", "torchtune==0.4.0", "torchao==0.9.0", "vector-quantize-pytorch==1.27.15",
+            "huggingface-hub"],
+           {".": ("HeartMuLa/HeartMuLaGen", "1f9ce19c1b55ccbee30eb6f964ed799c299837ba", None),
+            "HeartMuLa-oss-3B": ("HeartMuLa/HeartMuLa-oss-3B-happy-new-year",
+                                 "0fb70412833981ee706a7254c18c538f9b2dc150", None),
+            "HeartCodec-oss": ("HeartMuLa/HeartCodec-oss-20260123", "58ec14fd02a123316e4fdaa9fe49fa7a902d1a6f", None)},
+           "heartlib", [f"heartlib @ {HEARTLIB}"]),
+    Engine("speech", "Speech", 11, 4, "3.11", _TORCH27,
+           ["transformers==4.46.1", "sentencepiece", "protobuf", "descript-audio-codec",
+            f"descript-audiotools @ {AUDIOTOOLS}", "huggingface-hub"],
+           {"parler": ("parler-tts/parler-tts-mini-v1.1", "fbb2dd281092c5b414ef29cf9d8895f386f1feef", None),
+            "describer": ("google/flan-t5-large", "0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a",
+                          ["config.json", "spiece.model", "tokenizer*", "special_tokens_map.json"])},
+           "parler_tts", [f"parler_tts @ {PARLER}"]),
+    # its own list also has gradio, and pins an older torch that newer graphics cards can't use
+    Engine("voice", "Voices", 12, 8, "3.11", _TORCH27,
+           ["numpy<2", "librosa==0.11.0", "s3tokenizer==0.3.0", "transformers==5.2.0", "diffusers==0.29.0", "conformer==0.3.2",
+            "safetensors==0.5.3", "pykakasi==2.3.0", "pyloudnorm", "omegaconf", "accelerate", "setuptools<72",
+            f"resemble-perth @ {PERTH}", "huggingface-hub"],
+           {"chatterbox": ("ResembleAI/chatterbox", "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+                           ["ve.pt", "t3_mtl23ls_v2.safetensors", "s3gen.pt", "grapheme_mtl_merged_expanded_v1.json", "conds.pt",
+                            "Cangjie5_TC.json"]),
+            "whisper": ("openai/whisper-large-v3-turbo", "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+                        ["*.json", "*.safetensors", "merges.txt"])},
+           "chatterbox", [f"chatterbox-tts @ {CHATTERBOX}"]),
+    Engine("sound", "Sounds", 18, 12, "3.12", _TORCH29,
+           ["numpy==1.26.4", "einops==0.8.2", "pillow", "tqdm", "safetensors==0.7.0", "transformers==4.57.1",
+            "diffusers==0.37.1", "ftfy", "regex", "imageio", "typing-extensions", "descript-audiotools==0.7.2",
+            "huggingface-hub"],
+           {".": ("OpenMOSS-Team/MOSS-SoundEffect-v2.0", "517659da401f2702565ddafda9379efc7ccfc6ab", None)},
+           "moss_soundeffect_v2", [f"moss-soundeffect-v2 @ {MOSS}#subdirectory=moss_soundeffect_v2"]),
+    Engine("image", "Images", 41, 16, "3.11", _TORCH29, _DIFFUSERS,
+           {".": ("Tongyi-MAI/Z-Image-Turbo", "f332072aa78be7aecdf3ee76d5c247082da564a6", None)}, "diffusers"),
+    Engine("video", "Video", 43, 24, "3.11", _TORCH29, [*_DIFFUSERS, "imageio", "imageio-ffmpeg"],
+           {".": ("Wan-AI/Wan2.2-TI2V-5B-Diffusers", "b8fff7315c768468a5333511427288870b2e9635", None)}, "diffusers"),
+]}
+
+
+class Stopped(Exception):
+    pass
+
+
+class EngineError(Exception):
+    pass
+
+
+def python(key: str) -> Path:
+    return ENGINES[key].dir / ".venv" / ("Scripts/python.exe" if WIN else "bin/python")
+
+
+def installed(key: str) -> bool:
+    return python(key).is_file() and (ENGINES[key].dir / READY).is_file()
+
+
+def _spawn(cmd: list, **kw) -> subprocess.Popen:
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", **kw.pop("env", {})}
+    return subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace", env=env,
+                            creationflags=subprocess.CREATE_NO_WINDOW if WIN else 0, **kw)
+
+
+def stop(proc: subprocess.Popen) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def generate(key: str, request: dict, out_dir: Path, on_event, cancelled: threading.Event) -> None:
+    """Make every take in `request`. on_event gets {"stage", "take", "progress"}, {"done": n, "seed": s} and, for
+    writing help, {"text": {...}}."""
+    req = out_dir / "request.json"
+    req.write_text(json.dumps({**request, "out_dir": str(out_dir), "models": str(ENGINES[key].model_dir)}, ensure_ascii=False),
+                   encoding="utf-8")
+    proc = _spawn([python(key), RUNNERS / f"{key}.py", req], stdin=subprocess.PIPE)   # it exits when this pipe closes
+    log: deque[str] = deque(maxlen=400)
+    lines: queue.Queue = queue.Queue()
+
+    def pump():
+        for line in proc.stdout:
+            lines.put(line)
+        lines.put(None)
+    threading.Thread(target=pump, daemon=True).start()
+    error = None
+    try:
+        while True:
+            if cancelled.is_set():
+                raise Stopped
+            try:
+                line = lines.get(timeout=0.3)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            event = None
+            if line.startswith("{"):
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    pass
+            if not isinstance(event, dict):
+                log.append(line.rstrip())
+            elif "error" in event:
+                error = event["error"]
+            else:
+                on_event(event)
+        code = proc.wait()
+    finally:
+        stop(proc)
+        req.unlink(missing_ok=True)
+        (out_dir / "engine.log").write_text("\n".join(log), encoding="utf-8")
+    if error or code:
+        raise EngineError(error or f"The engine stopped unexpectedly (code {code}). Details are in engine.log "
+                                   "in this item's folder.")
+
+
+class Installer:
+    """Runs the installer for one engine at a time and keeps its latest output for the interface."""
+
+    def __init__(self):
+        self.proc: subprocess.Popen | None = None
+        self.key = ""
+        self.log: deque[str] = deque(maxlen=200)
+        self.failed = ""
+        self.lock = threading.Lock()
+
+    @property
+    def running(self) -> bool:
+        return self.proc is not None and self.proc.poll() is None
+
+    def start(self, key: str) -> bool:
+        with self.lock:
+            if self.running or installed(key):
+                return False
+            self.log.clear()
+            self.failed, self.key = "", key
+            # songs also get stem splitting, which "Finish" uses
+            first = ["torch", "separation", "splitmodel"] if key in ("ace", "yue", "song") else []
+            agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
+            self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
+                                f"studio-{key}"], cwd=ROOT)
+            threading.Thread(target=self._read, args=(self.proc, key), daemon=True).start()
+            return True
+
+    def _read(self, proc, key):
+        for line in proc.stdout:
+            line = line.strip()
+            if line:
+                self.log.append(line[:300])
+        proc.wait()
+        self.failed = "" if installed(key) else key
+
+    def state(self) -> dict:
+        return dict(installing=self.key if self.running else "", failed=self.failed, log=list(self.log)[-12:],
+                    engines={k: dict(label=e.label, gb=e.gb, vram=e.vram, terms=e.terms, installed=installed(k))
+                             for k, e in ENGINES.items()})

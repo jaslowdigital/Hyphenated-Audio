@@ -1,0 +1,4 @@
+# Gets and renews the HTTPS certificate by itself
+{$DOMAIN} {
+	reverse_proxy studio:7870
+}

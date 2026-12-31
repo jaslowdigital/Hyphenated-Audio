@@ -15,3 +15,9 @@ drum2midi/
 ace-step.log
 .shortcut-made
 engines/
+models/separation/
+tools/
+dist/
+.studio-ready
+.cache/
+hosting/.env

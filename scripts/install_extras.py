@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import os
 import platform
 import shutil
@@ -58,6 +59,11 @@ NON_COMMERCIAL = {
 RESTORE_STEPS = ["restore", "deepfilternet", "apollo", "voicefixer", "resemble", "audiosr"]
 STEPS = ["torch", "separation", "spectttra", "forensics", "deshimmer", "models", "drum2midi", "acestep",
          *RESTORE_STEPS]
+sys.path.insert(0, str(ROOT))
+from stemforge.musicstudio.engine import ENGINES as STUDIO  # noqa: E402
+
+# Hyphenated Music Studio installs these from its own window
+ON_REQUEST = ["splitmodel", *(f"studio-{k}" for k in STUDIO)]
 
 
 def say(msg: str) -> None:
@@ -188,9 +194,43 @@ def step_acestep(args) -> str:
     return note
 
 
+def studio_engine(key: str, args) -> str:
+    """One engine for Hyphenated Music Studio, with its models, so it never needs the internet again."""
+    e = STUDIO[key]
+    if e.terms and not args.accept_terms:
+        raise RuntimeError(f"{e.terms} If you accept that, run this again with --accept-terms.")
+    e.dir.mkdir(parents=True, exist_ok=True)
+    from stemforge.musicstudio.engine import READY
+    (e.dir / READY).unlink(missing_ok=True)
+    have = sum(p.stat().st_size for p in e.dir.rglob("*") if p.is_file())
+    need, free = max(3e9, (e.gb + 3) * 1e9 - have), shutil.disk_usage(e.dir).free
+    if free < need:
+        raise RuntimeError(f"not enough disk space: about {need / 1e9:.0f} GB is needed, {free / 1e9:.0f} GB is free")
+    vpy = _engine_env(e.dir, e.python, e.packages, args, e.torch, "cu128", no_deps=e.no_deps)
+    _check(vpy, e.check)
+    for folder, (repo, revision, files) in e.models.items():
+        say(f"downloading {repo}")
+        run([vpy, "-c", "import json, sys; from huggingface_hub import snapshot_download as get; "
+             "get(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3], allow_patterns=json.loads(sys.argv[4]))",
+             repo, revision, e.model_dir / folder, json.dumps(files)])
+    (e.dir / READY).write_text(json.dumps({k: v[1] for k, v in e.models.items()}), encoding="utf-8")
+    return f"installed in {e.dir}"
+
+
+def step_splitmodel(args) -> str:
+    """Fetch the stem-splitting model now instead of on first use."""
+    if not has("audio_separator"):
+        raise RuntimeError("stem splitting isn't installed")
+    d = Path(os.environ.get("HYPHENATED_SEPARATION", ROOT / "models" / "separation"))
+    d.mkdir(parents=True, exist_ok=True)
+    run([PY, "-c", "import sys; from audio_separator.separator import Separator as S; "
+         "S(model_file_dir=sys.argv[1]).load_model(model_filename=sys.argv[2])", d, "htdemucs_ft.yaml"])
+    return "stem-splitting model downloaded"
+
+
 # ---------------------------------------------------------------- AI restoration tools
 
-ENGINES = ROOT / "engines"
+ENGINES = Path(os.environ.get("HYPHENATED_ENGINES", ROOT / "engines"))
 RUNNER_BASICS = ["numpy", "scipy", "soundfile"]
 
 
@@ -204,12 +244,12 @@ def _uv() -> str:
     return uv
 
 
-def _engine_env(key: str, python: str, packages: list[str], args, torch_pkgs: list[str] | None = None,
+def _engine_env(key: str | Path, python: str, packages: list[str], args, torch_pkgs: list[str] | None = None,
                 cuda_index: str = "", no_deps: list[str] | None = None) -> Path:
     """./engines/<key>/.venv with its own Python (uv downloads it if needed), torch first (CUDA build when an NVIDIA
     card is found), then the tool. Re-running reuses what's there."""
     uv = _uv()
-    d = ENGINES / key
+    d = ENGINES / key                  # a full path is used as it is
     d.mkdir(parents=True, exist_ok=True)
     venv = d / ".venv"
     vpy = venv / ("Scripts/python.exe" if WIN else "bin/python")
@@ -317,9 +357,10 @@ def _python_for(*versions: str) -> list[str]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--only", nargs="+", choices=STEPS, help="run only these steps")
+    ap.add_argument("--only", nargs="+", choices=STEPS + ON_REQUEST, help="run only these steps")
     ap.add_argument("--skip", nargs="+", choices=STEPS, default=[], help="skip these steps")
     ap.add_argument("--cpu", action="store_true", help="don't install GPU (CUDA) builds even if a card is found")
+    ap.add_argument("--accept-terms", action="store_true", help="accept the terms of a model that has its own")
     args = ap.parse_args()
     steps = [s for s in (args.only or STEPS) if s not in args.skip]
 
@@ -332,7 +373,7 @@ def main() -> int:
         say(s)
         t = time.time()
         try:
-            msg = globals()[f"step_{s}"](args)
+            msg = studio_engine(s[7:], args) if s.startswith("studio-") else globals()[f"step_{s}"](args)
             results.append((s, "OK", msg))
         except subprocess.CalledProcessError as e:
             results.append((s, "FAILED", f"a command failed (exit {e.returncode}); see the messages above"))

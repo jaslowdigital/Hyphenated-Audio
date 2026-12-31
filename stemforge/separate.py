@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,6 +13,12 @@ from pathlib import Path
 # (vocals, drums, bass, guitar, piano, other), cleaner edges and less bleed; heavier, so a GPU helps.
 DEFAULT_MODEL = "htdemucs_ft.yaml"
 SPLIT_MODELS = {"standard": DEFAULT_MODEL, "best": "BS-Roformer-SW.ckpt"}
+
+
+# Models the installer fetched ahead of time, so splitting works offline (audio-separator reads this variable).
+MODEL_DIR = Path(os.environ.get("HYPHENATED_SEPARATION", Path(__file__).resolve().parents[1] / "models" / "separation"))
+if MODEL_DIR.is_dir():
+    os.environ.setdefault("AUDIO_SEPARATOR_MODEL_DIR", str(MODEL_DIR))
 
 
 def available_backend() -> str | None:

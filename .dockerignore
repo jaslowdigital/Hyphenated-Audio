@@ -1,0 +1,10 @@
+.git
+.venv
+engines
+models
+output
+dist
+tools
+.cache
+**/__pycache__
+hosting/.env

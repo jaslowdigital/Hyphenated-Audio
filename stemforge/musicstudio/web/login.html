@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in to Hyphenated Music Studio</title>
+<link rel="icon" href="/assets/hyphenated-audio.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="door">
+<form id="login">
+  <img src="/assets/logo.png" alt="" width="64" height="64">
+  <h1>Hyphenated Music Studio</h1>
+  <input type="text" name="username" value="owner" autocomplete="username" hidden>
+  <label for="password">Password</label>
+  <input class="field" id="password" name="password" type="password" autocomplete="current-password" required autofocus maxlength="200">
+  <p id="wrong" role="alert"></p>
+  <button class="main">Sign in</button>
+</form>
+<script src="/login.js"></script>
+</body>
+</html>
