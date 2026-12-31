@@ -47,11 +47,51 @@ def open_window(url: str) -> None:
     webbrowser.open(url)
 
 
+def host(args) -> None:
+    """The studio on a domain, with a login."""
+    from stemforge.musicstudio.library import default_root
+    from stemforge.musicstudio.login import Login, clean_domain
+    door = Login(Path(os.environ.get("HYPHENATED_LOGIN", default_root() / "login.json")))
+    given = os.environ.get("HYPHENATED_PASSWORD", "")
+    try:
+        if args.set_password:
+            from getpass import getpass
+            first = getpass("New password: ")
+            if first != getpass("Again: "):
+                raise SystemExit("Those weren't the same. Nothing was changed.")
+            door.set_password(first)
+            print("Password set. Everyone who was signed in has to sign in again.")
+            return
+        domain = clean_domain(args.domain)
+        if given and not door.matches(given):
+            door.set_password(given)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if not door.ready:
+        raise SystemExit("Choose a password first:  python music_studio.py --set-password")
+    os.environ.pop("HYPHENATED_PASSWORD", None)            # the engines don't need to see it
+    from stemforge import torch_guard
+    torch_guard.preload()
+    import uvicorn
+    from stemforge.musicstudio.server import create_app
+    print(f"Hyphenated Music Studio is running for https://{domain}, on {args.bind}:{args.port}", flush=True)
+    uvicorn.run(create_app(domain=domain, door=door), host=args.bind, port=args.port, log_level="warning",
+                proxy_headers=False, timeout_graceful_shutdown=3)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Hyphenated Music Studio")
     ap.add_argument("--port", type=int, default=int(os.environ.get("HYPHENATED_STUDIO_PORT", 7870)))
     ap.add_argument("--no-window", action="store_true", help="start the program without opening its window")
+    ap.add_argument("--domain", default=os.environ.get("HYPHENATED_DOMAIN", ""),
+                    help="put it on this domain, with a login. Needs a web server with HTTPS in front: see hosting/README.md")
+    ap.add_argument("--set-password", action="store_true", help="choose the password for the login, then stop")
+    ap.add_argument("--bind", default="127.0.0.1", help="the address to listen on. Leave this alone outside a container")
     args = ap.parse_args()
+    if args.set_password or args.domain:
+        return host(args)
+    if args.bind != "127.0.0.1":
+        raise SystemExit("--bind only works together with --domain: without a login, anyone on your network could use it.")
     url = f"http://127.0.0.1:{args.port}/"
     if running(url):                       # the icon was clicked again: just show the window
         print("Already running.")

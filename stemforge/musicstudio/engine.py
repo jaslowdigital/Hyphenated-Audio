@@ -29,7 +29,8 @@ PARLER = "https://github.com/huggingface/parler-tts/archive/d108732cd57788ec86bc
 AUDIOTOOLS = "https://github.com/descriptinc/audiotools/archive/348ebf2034ce24e2a91a553e3171cb00c0c71678.zip"
 ACE = "https://github.com/ACE-Music/ACE-Step-1.5/archive/2e59c9d00d62c86ddb3d3b779203a20663f001f7.zip"
 YUE = "https://github.com/multimodal-art-projection/YuE/archive/1116bea76032bee5668e5f097294d082fa0b84f0.zip"
-TURBO = "https://github.com/NoizAI/YuE2-Turbo/archive/24de7432b956404d5cdb3c35cf19f3a6ceab38f0.zip"
+CHATTERBOX = "https://github.com/resemble-ai/chatterbox/archive/cc812d31d4a9b05452a1b906b086f5417a4cbd4a.zip"
+PERTH = "https://github.com/resemble-ai/Perth/archive/ff1c8ac55a976971245cdd53c18d6131ca00d993.zip"
 MOSS = "https://github.com/OpenMOSS/MOSS-TTS/archive/6d24d68d3cb785c9ce8b627e18e1ae83c162c7f0.zip"
 
 
@@ -45,7 +46,6 @@ class Engine:
     models: dict[str, tuple]    # folder under models/ -> (Hugging Face repository, exact version, files or None)
     check: str                  # module that must import when the install is done
     no_deps: list[str] = field(default_factory=list)
-    beside: dict[str, str] = field(default_factory=dict)   # folder -> package kept apart, because its name is taken
     terms: str = ""             # shown, and must be accepted, before installing
 
     @property
@@ -83,7 +83,7 @@ ENGINES = {e.key: e for e in [
                         ["*.json", "*.safetensors", "*.tiktoken", "*.py", "LICENSE", "THIRD_PARTY_NOTICES.md"]),
             "YuE2-Vae": ("m-a-p/YuE2-Vae", "9a63959a7e34304bd31ef7bf9940ba03ee978c51",
                          ["*.json", "*.safetensors", "*.py", "LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*"])},
-           "yue2", [f"yue2-infer @ {YUE}"], {"turbo": f"yue2-infer @ {TURBO}"}, YUE_TERMS),
+           "yue2", [f"yue2-infer @ {YUE}"], YUE_TERMS),
     Engine("song", "Classic songs", 31, 12, "3.11", _TORCH27,
            ["numpy==2.0.2", "tqdm", "transformers==4.57.0", "tokenizers==0.22.1", "accelerate==1.12.0",
             "einops==0.8.1", "torchtune==0.4.0", "torchao==0.9.0", "vector-quantize-pytorch==1.27.15",
@@ -100,6 +100,17 @@ ENGINES = {e.key: e for e in [
             "describer": ("google/flan-t5-large", "0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a",
                           ["config.json", "spiece.model", "tokenizer*", "special_tokens_map.json"])},
            "parler_tts", [f"parler_tts @ {PARLER}"]),
+    # its own list also has gradio, and pins an older torch that newer graphics cards can't use
+    Engine("voice", "Voices", 12, 8, "3.11", _TORCH27,
+           ["numpy<2", "librosa==0.11.0", "s3tokenizer==0.3.0", "transformers==5.2.0", "diffusers==0.29.0", "conformer==0.3.2",
+            "safetensors==0.5.3", "pykakasi==2.3.0", "pyloudnorm", "omegaconf", "accelerate", "setuptools<72",
+            f"resemble-perth @ {PERTH}", "huggingface-hub"],
+           {"chatterbox": ("ResembleAI/chatterbox", "5bb1f6ee58e50c3b8d408bc82a6d3740c2db6e18",
+                           ["ve.pt", "t3_mtl23ls_v2.safetensors", "s3gen.pt", "grapheme_mtl_merged_expanded_v1.json", "conds.pt",
+                            "Cangjie5_TC.json"]),
+            "whisper": ("openai/whisper-large-v3-turbo", "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+                        ["*.json", "*.safetensors", "merges.txt"])},
+           "chatterbox", [f"chatterbox-tts @ {CHATTERBOX}"]),
     Engine("sound", "Sounds", 18, 12, "3.12", _TORCH29,
            ["numpy==1.26.4", "einops==0.8.2", "pillow", "tqdm", "safetensors==0.7.0", "transformers==4.57.1",
             "diffusers==0.37.1", "ftfy", "regex", "imageio", "typing-extensions", "descript-audiotools==0.7.2",

@@ -1,0 +1,31 @@
+name: hosting
+on:
+  push:
+    paths: ["hosting/**", "stemforge/**", "music_studio.py", "requirements*.txt", ".github/workflows/hosting.yml"]
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults: {run: {working-directory: hosting}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start it like on a server, without a graphics card and with a test certificate
+        run: |
+          printf 'DOMAIN=studio.test.example\nPASSWORD=a password for this test\n' > .env
+          printf 'services:\n  studio:\n    deploy: !reset null\n' > compose.override.yml
+          sed -i '1i {\n\tlocal_certs\n}' Caddyfile
+          docker compose up -d --build
+      - name: Sign in through HTTPS
+        run: |
+          at() { curl -sk --resolve studio.test.example:443:127.0.0.1 -H "Origin: https://studio.test.example" "$@"; }
+          for i in $(seq 60); do [ "$(at -o /dev/null -w '%{http_code}' https://studio.test.example/login)" = 200 ] && break; sleep 2; done
+          [ "$(at -o /dev/null -w '%{http_code}' https://studio.test.example/api/state)" = 401 ]
+          [ "$(at -o /dev/null -w '%{http_code}' --json '{"password":"wrong"}' https://studio.test.example/api/login)" = 401 ]
+          at -f -c jar --json '{"password":"a password for this test"}' https://studio.test.example/api/login
+          at -f -b jar https://studio.test.example/api/state | python3 -c "import json,sys; s=json.load(sys.stdin); assert s['hosted'] and s['ffmpeg'] and s['can_split'], s"
+          ! curl -s -m 3 http://127.0.0.1:7870/login
+          docker compose restart studio
+          for i in $(seq 60); do at -f -b jar -o /dev/null https://studio.test.example/api/state && exit 0; sleep 2; done
+          exit 1
+      - if: always()
+        run: docker compose logs --tail 60

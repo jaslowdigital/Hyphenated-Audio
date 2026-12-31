@@ -1,0 +1,28 @@
+# See README.md in this folder. Start with:  docker compose up -d --build
+name: hyphenated-music-studio
+services:
+  studio:
+    build:
+      context: ..
+      dockerfile: hosting/Dockerfile
+    restart: unless-stopped
+    environment:
+      HYPHENATED_DOMAIN: ${DOMAIN:?Write your domain in .env}
+      HYPHENATED_PASSWORD: ${PASSWORD:?Write a password in .env}
+    volumes: ["studio:/data"]
+    # no "ports": only the web server below can reach it
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+  web:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [studio]
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports: ["80:80", "443:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+volumes:
+  studio:
+  caddy:

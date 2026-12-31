@@ -12,7 +12,7 @@ import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from stemforge.musicstudio import create, engine, server
+from stemforge.musicstudio import create, engine, login, server
 from stemforge.musicstudio.library import Library, peaks, safe_name
 
 SONG = dict(model="song", title="Porch Light", styles="Soul, Piano, soul", lyrics="[Verse]\nHello there", seconds=10, versions=2, seed=7)
@@ -457,45 +457,6 @@ def test_composer_runner(tmp_path):
     assert sf.info(str(tmp_path / "take_1.wav")).channels == 2
 
 
-@pytest.mark.parametrize("room", [True, False])
-def test_composer_turbo(tmp_path, room):
-    """All versions at once when there's room, and one by one with the other package when there isn't."""
-    for folder in ("models", "turbo/yue2"):
-        (tmp_path / "e" / folder).mkdir(parents=True)
-    (tmp_path / "e" / "turbo" / "yue2" / "__init__.py").write_text(textwrap.dedent(f"""
-        from types import SimpleNamespace as N
-        import numpy as np
-        class YuE2Pipeline:
-            @classmethod
-            def from_pretrained(cls, model, *, resident_models, **k): return cls()
-            def close(self): print("turbo closed")
-            def generate_batch(self, songs, *, semantic_sampling, on_token, on_stage):
-                if not {room}: raise ValueError("no room")
-                on_token(1, "semantic", 5); on_stage("semantic"); on_stage("decode:1")
-                return [N(abc="a", audio=np.zeros((4800, 2))) for _ in songs]
-    """))
-    req = create.Song(model="yue", styles="soul", lyrics="hey", versions=2, seed=5).request()
-    lib = {"torch.py": TORCH.replace("staticmethod(lambda: False)", """staticmethod(lambda: True)
-        is_bf16_supported = staticmethod(lambda: True)
-        get_device_properties = staticmethod(lambda i: type("P", (), {"total_memory": 24 * 2**30}))
-        empty_cache = staticmethod(lambda: None)
-        OutOfMemoryError = MemoryError"""), "yue2.py": """
-        import numpy as np
-        class YuE2Pipeline:
-            @classmethod
-            def from_pretrained(cls, model, **k): return cls()
-            __enter__ = lambda self: self
-            __exit__ = lambda self, *a: None
-            def plan(self, **k): return type("P", (), dict(abc="b", truncated=False))
-            def generate_semantic(self, plan, **k): return plan
-            def synthesize(self, song, **k): return song
-            def decode(self, latent, **k): return np.zeros((4800, 2))
-    """}
-    events = play_runner(tmp_path, "yue", req, lib, models=str(tmp_path / "e" / "models"))
-    assert [e["done"] for e in events if "done" in e] == [1, 2]
-    assert (tmp_path / "take_2.abc").read_text() == ("a" if room else "b")
-
-
 ACE = {"torch.py": TORCH, "acestep/__init__.py": "", "acestep/handler.py": """
     class AceStepHandler:
         def initialize_service(self, **k): return "", True
@@ -532,143 +493,136 @@ def test_fast_runner(tmp_path):
     assert e[-1]["text"] == dict(styles="soul", lyrics="", bpm=90, key="A minor", language="en", seconds=30)
 
 
-# ---- the Online engine, against a stand-in for Noiz
+# ---- voices
 
-@pytest.fixture
-def noiz(client, tmp_path, monkeypatch):
-    """A pretend Noiz. It keeps what it was sent, and `noiz.next` can hold answers to give first."""
-    import base64
-    import httpx
+def recording(client, tmp_path, seconds=12, **settings):
     import numpy as np
-    b = io.BytesIO()
-    sf.write(b, np.full(24000, 0.3), 24000, format="WAV")
-    wav, seen = b.getvalue(), []
-
-    def answer(r: httpx.Request) -> httpx.Response:
-        r.read()
-        path = r.url.path.removeprefix("/v1")
-        seen.append((r.method, path, r))
-        if r.url.host != "noiz.ai":
-            assert "authorization" not in r.headers              # the key only goes to Noiz
-            return httpx.Response(200, content=wav)
-        if noiz.next:
-            return noiz.next.pop(0)
-        done = dict(status="succeeded", audio_url="https://files.example/a.wav", credit_cost=1050)
-        voice = dict(voice_id="v1", display_name="Ann", labels="calm", url="https://files.example/v.wav")
-        data = {("POST", "/text-to-music"): dict(results=[dict(gen_product_id="a_1"), dict(gen_product_id="a_2")]),
-                ("POST", "/text-to-music/cover"): dict(task_id="t1"),
-                ("GET", "/text-to-music/cover/t1"): dict(results=[done, dict(status="failed")]),
-                ("POST", "/text-to-music/cover/recognize-lyrics"): dict(has_vocals=True, lyrics="[Verse]\nla"),
-                ("POST", "/emotion-enhance"): dict(emotion_enhance="[warm] Hi"),
-                ("POST", "/voice-design"): dict(previews=[dict(voice_id="new1", audio=base64.b64encode(wav).decode())]),
-                ("GET", "/voices"): dict(total_count=1, voices=[voice]), ("GET", "/voices/v1"): voice,
-                ("POST", "/voices"): dict(voice_id="mine1", voice_display_name="Me"), ("DELETE", "/voices/v1"): {},
-                }.get((r.method, path), done)
-        return httpx.Response(200, content=wav) if path == "/text-to-speech" else httpx.Response(200, json=dict(code=0, data=data))
-
-    from types import SimpleNamespace
-    from stemforge.musicstudio import online
-    noiz = SimpleNamespace(seen=seen, next=[], sent=lambda path: [r for m, p, r in seen if p == path and m == "POST"])
-    way = httpx.MockTransport(answer)
-    real = online.client
-    def fake(key):
-        c = real(key)
-        c._transport, c._mounts = way, {}
-        return c
-    monkeypatch.setattr(online, "client", fake)
-    monkeypatch.setattr(online.httpx, "stream", lambda *a, **k: httpx.Client(transport=way).stream(a[0], a[1]))
-    monkeypatch.setattr(online, "key_file", lambda: tmp_path / "keys" / "k.txt")
-    monkeypatch.setattr(online, "EVERY", 0.01)
-    assert client.post("/api/online", json=dict(key="my-key!")).status_code == 200
-    return noiz
-
-
-def recording(client, tmp_path, seconds=12):
-    import numpy as np
-    sf.write(tmp_path / "me.wav", np.sin(np.arange(16000 * seconds) / 9) * 0.4, 16000)
-    i = client.app.state.worker.lib.new("audio", "Me", "", {}, "", "done")["id"]
-    (tmp_path / "me.wav").rename(client.app.state.worker.lib.dir(i) / "take_1.wav")
-    client.app.state.worker.lib.add_take(i, 1, None)
+    lib = client.app.state.worker.lib
+    i = lib.new("audio", "Me", "", settings, "", "done")["id"]
+    sf.write(lib.dir(i) / "take_1.wav", np.sin(np.arange(16000 * seconds) / 9) * 0.4, 16000)
+    lib.add_take(i, 1, None)
     return f"{i}/1"
 
 
-def test_online_key(client, noiz, tmp_path):
-    from stemforge.musicstudio import online
-    import httpx
-    assert online.load_key() == "bXkta2V5IQ=="                                      # sent the way Noiz wants it
-    text = client.get("/api/state").text
-    assert "bXkta2V5" not in text and client.get("/api/state").json()["setup"]["engines"]["online"]["installed"]
-    if os.name != "nt":
-        assert (tmp_path / "keys" / "k.txt").stat().st_mode & 0o77 == 0            # only you can read it
-    client.delete("/api/online")
-    assert client.post("/api/create/song", json=dict(model="online", styles="soul", lyrics="hey")).status_code == 409
-    noiz.next.append(httpx.Response(401, json={}))
-    assert client.post("/api/online", json=dict(key="wrong")).status_code == 422 and not online.load_key()
-
-
-def test_online_song(client, noiz):
-    i = client.post("/api/create/song", json=dict(model="online", styles="soul", lyrics="[Verse]\nhey", gender="female")).json()["id"]
-    s = wait(client, i, lambda s: s["status"] in ("done", "failed"))
-    assert s["status"] == "done" and len(s["takes"]) == 2 and s["cost"] == 1050, s
-    sent = noiz.sent("/text-to-music")
-    assert len(sent) == 1 and sent[0].headers["content-type"].startswith("multipart/form-data") and b"Female" in sent[0].content
-    assert client.post("/api/create/song", json=dict(model="online", styles="soul")).status_code == 422
-    assert client.post("/api/create/song", json=dict(model="online", styles="soul", idea="a train")).status_code == 200
-
-
-def test_online_remake_and_lyrics(client, noiz, tmp_path):
+def test_copying_a_voice_needs_permission(client, tmp_path):
     src = recording(client, tmp_path)
-    i = client.post("/api/create/remake", json=dict(model="online", source=src, styles="jazz", lyrics="la", keep="main_melody")).json()["id"]
-    assert len(wait(client, i, lambda s: s["status"] == "done")["takes"]) == 1        # the other version failed
-    body = noiz.sent("/text-to-music/cover")[0].content
-    assert b"main_melody" in body and b"fLaC" in body
-    assert client.post("/api/create/remake", json=dict(model="online", mode="band", source=src, lyrics="la")).status_code == 422
-    client.post("/api/assist", json=dict(task="listen", model="online", source=src))
-    for _ in range(100):
-        a = client.get("/api/state").json()["assist"]
-        if a["status"] not in ("queued", "working"):
-            break
-        time.sleep(0.05)
-    assert a["text"]["lyrics"] == "[Verse]\nla", a
+    ask = dict(model="voice", script="Hello there.", sample=src, sample_title="Me")
+    r = client.post("/api/create/speech", json=ask)
+    assert r.status_code == 422 and "permission" in r.text
+    s = wait(client, client.post("/api/create/speech", json={**ask, "allowed": True}).json()["id"], lambda s: s["status"] == "done")
+    assert s["about"] == "In the voice of Me" and seen(client, s)["sample"].endswith("take_1.wav")
+    new = dict(source=src, start=1, name="My voice")
+    assert client.post("/api/voices", json=new).status_code == 422
+    v = client.post("/api/voices", json={**new, "allowed": True}).json()
+    assert v["takes"][0]["seconds"] == 11
+    assert client.post("/api/create/speech", json={**ask, "sample": f"{v['id']}/1"}).status_code == 200    # asked when it was saved
+    assert client.post("/api/voices", json=dict(source=recording(client, tmp_path, 3), name="x", allowed=True)).status_code == 422
+    made = client.post("/api/create/speech", json=dict(script="Hi", tone="old and slow")).json()
+    wait(client, made["id"], lambda s: s["status"] == "done")
+    assert client.post("/api/create/speech", json={**ask, "sample": f"{made['id']}/1"}).status_code == 200    # nobody's voice
+    copied = f"{s['id']}/1"                                                                # but a copy of a copy is still someone's
+    assert client.post("/api/create/speech", json={**ask, "sample": copied}).status_code == 422
 
 
-def test_online_speech(client, noiz, tmp_path):
-    src = recording(client, tmp_path)
-    copy = dict(model="online", script="Hi", sample=src, joy=60, enhance=True)
-    r = client.post("/api/create/speech", json=copy)
-    assert r.status_code == 422 and "permission" in r.text and not noiz.sent("/text-to-speech")
-    i = client.post("/api/create/speech", json={**copy, "allowed": True}).json()["id"]
-    wait(client, i, lambda s: s["status"] == "done")
-    body = noiz.sent("/text-to-speech")[0].content
-    assert b'{"Joy": 0.6}' in body and b"[warm] Hi" in body and b"RIFF" in body and b"voice_id" not in body
+def test_subtitles():
+    lines = create.subtitles("1\r\n00:00:01,000 --> 00:00:03,500\r\nHi <i>there</i>\r\nyou\r\n\r\n2\n00:01:04.5 --> 00:01:05,000\nBye")
+    assert lines == [["Hi there you", 1.0, 2.5], ["Bye", 64.5, 0.5]]
+    assert create.subtitles("Meet me at 10:30 --> or not") == []
+    with pytest.raises(ValueError):
+        create.subtitles("1\n00:00:05,000 --> 00:00:01,000\nBackwards")
+    with pytest.raises(ValueError):
+        create.Speech(model="voice", script="hi", language="xx")
+
+
+def test_voice_runner(tmp_path):
     srt = "1\n00:00:01,000 --> 00:00:02,000\nOne\n\n2\n00:00:05,000 --> 00:00:06,000\nTwo\n"
-    i = client.post("/api/create/speech", json=dict(model="online", script=srt)).json()["id"]
-    assert wait(client, i, lambda s: s["status"] == "done")["takes"][0]["seconds"] == 6    # each at its own time
-    assert client.post("/api/create/speech", json=dict(script="x" * 6001)).status_code == 422
+    req = create.Speech(model="voice", script=srt, speed=100, feeling=100, seed=3).request()
+    lib = {"torch.py": TORCH + "    manual_seed = lambda s: None\n", "chatterbox/__init__.py": "", "chatterbox/mtl_tts.py": """
+        import numpy as np
+        class ChatterboxMultilingualTTS:
+            sr = 24000
+            @classmethod
+            def from_local(cls, folder, device): return cls()
+            def generate(self, text, *, language_id, exaggeration, cfg_weight, temperature):
+                assert (language_id, exaggeration, cfg_weight, temperature) == ("en", 1.2, 0.5, 0.8)
+                x = np.full((1, 24000 if text == "One" else 30000), 0.3, dtype=np.float32)
+                return type("T", (), {"float": lambda s: s, "cpu": lambda s: s, "numpy": lambda s: x})()
+    """}
+    play_runner(tmp_path, "voice", req, lib)
+    x, rate = sf.read(tmp_path / "take_1.wav")
+    assert abs(x[: rate - 10]).max() < 1e-3 and x[int(1.5 * rate)] > 0.2 and abs(x[int(3 * rate)]) < 1e-3   # at its own time
+    assert abs(len(x) / rate - 6) < 0.1                                                 # the long one was fitted in
 
 
-def test_online_voices(client, noiz, tmp_path):
-    src = recording(client, tmp_path)
-    assert client.get("/api/online/voices?find=calm").json()["voices"][0]["title"] == "Ann"
-    assert client.get("/api/online/voices/v1/sample").content[:4] == b"RIFF"
-    new = dict(source=src, name="Me", denoise=True)
-    assert client.post("/api/online/voices", json=new).status_code == 422
-    assert client.post("/api/online/voices", json={**new, "allowed": True}).json() == dict(id="mine1", title="Me")
-    assert client.delete("/api/online/voices/v1").status_code == 200
-    assert client.delete("/api/online/voices/a%2Fb").status_code in (404, 405, 422)
-    i = client.post("/api/create/voice", json=dict(description="An old sailor with a rough, slow voice")).json()["id"]
-    s = wait(client, i, lambda s: s["status"] == "done")
-    assert s["kind"] == "speech" and s["takes"][0]["voice"] == "new1"
+def test_writing_down_a_recording(tmp_path):
+    import numpy as np
+    path = str(tmp_path / "me.wav")
+    sf.write(path, np.zeros(16000), 16000)
+    whisper = {"torch.py": TORCH, "librosa.py": "def resample(x, **k): return x", "transformers.py": """
+        def pipeline(task, *, model, dtype, device):
+            return lambda x, **k: {"text": " Hi. Bye.", "chunks": [{"timestamp": (0.0, 1.5), "text": " Hi."}, {"timestamp": (2.0, None), "text": " Bye."}]}
+    """}
+    events = play_runner(tmp_path, "voice", dict(task="transcribe", language="", source=path, plan=[]), whisper)
+    text = next(e["text"] for e in events if "text" in e)
+    assert text["script"] == "Hi. Bye." and create.subtitles(text["timed"]) == [["Hi.", 0.0, 1.5], ["Bye.", 2.0, 2.0]]
 
 
-def test_online_never_pays_twice(client, noiz, monkeypatch):
-    import httpx
-    from stemforge.musicstudio import online
-    ask = dict(model="online", styles="soul", lyrics="hey")
-    noiz.next += [httpx.Response(402, json=dict(code=402, message="no"))]
-    i = client.post("/api/create/song", json=ask).json()["id"]
-    assert "credits" in wait(client, i, lambda s: s["status"] == "failed")["message"]
-    assert len(noiz.sent("/text-to-music")) == 1
-    noiz.next += [httpx.Response(500, text="oops")]
-    wait(client, client.post("/api/create/song", json=ask).json()["id"], lambda s: s["status"] == "failed")
-    assert len(noiz.sent("/text-to-music")) == 2                                     # a server problem isn't tried again
+# ---- on a domain, with a login
+
+@pytest.fixture
+def hosted(tmp_path, monkeypatch):
+    monkeypatch.setattr(login, "SHORTEST", 4)
+    door = login.Login(tmp_path / "login.json")
+    door.set_password("right one")
+    app = server.create_app(Library(tmp_path / "songs"), domain="music.example.com", door=door)
+    with TestClient(app, base_url="https://music.example.com", headers={"Origin": "https://music.example.com"}) as c:
+        yield c
+
+
+def test_nothing_without_signing_in(hosted, tmp_path):
+    assert hosted.get("/", follow_redirects=False).headers["location"] == "/login"
+    for method, path in [("GET", "/api/state"), ("GET", "/api/licenses"), ("GET", "/openapi.json"), ("GET", "/docs"),
+                         ("GET", "/app.js"), ("POST", "/api/create/song"), ("POST", "/api/voices"), ("GET", "/style.css/../api/state"),
+                         ("GET", "/assets/%2e%2e/api/state"), ("GET", "//api/state")]:
+        r = hosted.request(method, path, follow_redirects=False)
+        assert r.status_code in (303, 401, 404), (path, r.status_code)
+        assert str(tmp_path) not in r.text
+    assert "Password" in hosted.get("/login").text and hosted.get("/login.js").status_code == 200
+    assert hosted.post("/api/login", json=dict(password="wrong")).status_code == 401
+    r = hosted.post("/api/login", json=dict(password="right one"))
+    cookie = r.headers["set-cookie"].lower()
+    assert r.status_code == 200 and all(x in cookie for x in ("__host-studio=", "httponly", "secure", "samesite=lax", "path=/"))
+    state = hosted.get("/api/state").json()
+    assert state["hosted"] and hosted.get("/").status_code == 200
+    assert hosted.post("/api/quit").status_code == 403
+    kept = (tmp_path / "login.json").read_text()
+    token = hosted.cookies["__Host-studio"]
+    assert "right one" not in kept and token not in kept
+    assert (tmp_path / "login.json").stat().st_mode & 0o77 == 0 or os.name == "nt"
+    assert login.Login(tmp_path / "login.json").signed_in(token)                   # still signed in after a restart
+    hosted.post("/api/logout")
+    assert hosted.get("/api/state", headers={"Cookie": f"__Host-studio={token}"}).status_code == 401
+
+
+def test_other_sites_and_guessing(hosted):
+    assert hosted.post("/api/login", json=dict(password="right one"), headers={"Origin": "https://evil.example"}).status_code == 403
+    assert hosted.get("/login", headers={"Host": "evil.example"}).status_code == 403
+    for i in range(login.TRIES):                      # made-up addresses in front of the real one don't help
+        r = hosted.post("/api/login", json=dict(password="guess"), headers={"X-Forwarded-For": f"1.1.1.{i}, 9.9.9.9"})
+        assert r.status_code == 401
+    r = hosted.post("/api/login", json=dict(password="right one"), headers={"X-Forwarded-For": "9.9.9.9"})
+    assert r.status_code == 429
+    assert hosted.post("/api/login", json=dict(password="right one"), headers={"X-Forwarded-For": "8.8.8.8"}).status_code == 200
+
+
+def test_a_domain_needs_a_password(tmp_path, client):
+    with pytest.raises(ValueError):
+        server.create_app(Library(tmp_path / "x"), domain="music.example.com", door=login.Login(tmp_path / "none.json"))
+    with pytest.raises(ValueError):
+        login.Login(tmp_path / "l.json").set_password("short")
+    for bad in ("localhost", "https://music.example.com", "music.example.com/x", "a b.com", ""):
+        with pytest.raises(ValueError):
+            login.clean_domain(bad)
+    assert login.clean_domain(" Music.Example.com. ") == "music.example.com"
+    assert client.get("/login", follow_redirects=False).headers["location"] == "/"         # on your own computer: no login
+    assert client.post("/api/login", json=dict(password="x")).status_code == 404

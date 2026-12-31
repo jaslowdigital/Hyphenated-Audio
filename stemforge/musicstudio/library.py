@@ -116,9 +116,9 @@ class Library:
                 return t
         raise KeyError(f"take {n}")
 
-    def add_take(self, song_id: str, n: int, seed: int | None, **more) -> dict:
+    def add_take(self, song_id: str, n: int, seed: int | None) -> dict:
         p = next(p for p in sorted(self.dir(song_id).glob(f"take_{n}.*")) if p.suffix in (".wav", ".png", ".mp4"))
-        t = dict(n=n, file=p.name, seed=seed, **more)
+        t = dict(n=n, file=p.name, seed=seed)
         if p.suffix == ".wav":
             t.update(seconds=round(sf.info(str(p)).duration, 2), peaks=peaks(p))
             if p.with_suffix(".abc").is_file():

@@ -208,9 +208,6 @@ def studio_engine(key: str, args) -> str:
         raise RuntimeError(f"not enough disk space: about {need / 1e9:.0f} GB is needed, {free / 1e9:.0f} GB is free")
     vpy = _engine_env(e.dir, e.python, e.packages, args, e.torch, "cu128", no_deps=e.no_deps)
     _check(vpy, e.check)
-    for folder, package in e.beside.items():
-        shutil.rmtree(e.dir / folder, ignore_errors=True)
-        run([_uv(), "pip", "install", "--python", vpy, "--no-deps", "--target", e.dir / folder, package])
     for folder, (repo, revision, files) in e.models.items():
         say(f"downloading {repo}")
         run([vpy, "-c", "import json, sys; from huggingface_hub import snapshot_download as get; "
@@ -224,7 +221,7 @@ def step_splitmodel(args) -> str:
     """Fetch the stem-splitting model now instead of on first use."""
     if not has("audio_separator"):
         raise RuntimeError("stem splitting isn't installed")
-    d = ROOT / "models" / "separation"
+    d = Path(os.environ.get("HYPHENATED_SEPARATION", ROOT / "models" / "separation"))
     d.mkdir(parents=True, exist_ok=True)
     run([PY, "-c", "import sys; from audio_separator.separator import Separator as S; "
          "S(model_file_dir=sys.argv[1]).load_model(model_filename=sys.argv[2])", d, "htdemucs_ft.yaml"])
@@ -233,7 +230,7 @@ def step_splitmodel(args) -> str:
 
 # ---------------------------------------------------------------- AI restoration tools
 
-ENGINES = ROOT / "engines"
+ENGINES = Path(os.environ.get("HYPHENATED_ENGINES", ROOT / "engines"))
 RUNNER_BASICS = ["numpy", "scipy", "soundfile"]
 
 

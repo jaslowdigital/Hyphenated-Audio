@@ -15,15 +15,14 @@ from pathlib import Path
 from typing import Literal
 
 import soundfile as sf
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from . import NAME, VERSION, create, engine, online, score
+from . import NAME, VERSION, create, engine, login, score
 from .library import ACTIVE, SHELVES, Library, safe_name
 
 WEB = Path(__file__).with_name("web")
@@ -41,16 +40,15 @@ class Saved(BaseModel):
     text: str = Field("", max_length=8000)
 
 
-class Key(BaseModel):
-    key: str = Field(min_length=1, max_length=500)
-
-
 class NewVoice(BaseModel):
     source: str = Field(max_length=40)                   # "id/take" of a recording
     start: float = Field(0, ge=0, le=3600)
     name: str = Field(min_length=1, max_length=80)
-    denoise: bool = False
     allowed: bool = False
+
+
+class Password(BaseModel):
+    password: str = Field(min_length=1, max_length=200)
 
 
 class FinishRequest(BaseModel):
@@ -76,10 +74,6 @@ AUDIO_IN = {".wav", ".flac", ".mp3", ".aif", ".aiff", ".ogg", ".m4a", ".webm", "
 IMAGE_IN = {".png", ".jpg", ".jpeg", ".webp"}
 MAX_UPLOAD = 1_000_000_000
 MEDIA = {".wav": "audio/wav", ".png": "image/png", ".mp4": "video/mp4"}
-
-
-def generate(key: str, *args) -> None:
-    online.generate(*args) if key == "online" else engine.generate(key, *args)
 
 
 def ffmpeg(*args: str) -> None:
@@ -179,7 +173,7 @@ class Worker:
                 raise engine.Stopped
             mine.update(status="working")
             with tempfile.TemporaryDirectory(prefix="hyph_assist_", ignore_cleanup_errors=True) as tmp:
-                generate(request.get("engine", "ace"), request, Path(tmp), event, self.cancel[i])
+                engine.generate(request["engine"], request, Path(tmp), event, self.cancel[i])
             if not got:
                 raise engine.EngineError("The model didn't write anything. Try again.")
             mine.update(text=got, status="done")
@@ -203,16 +197,13 @@ class Worker:
                 except (RuntimeError, KeyError) as err:
                     reason = "that song was deleted" if isinstance(err, KeyError) else str(err)
                     self.lib.update(song_id, lambda s: s.update(note=f"Made without the music: {reason}"))
-                self.lib.add_take(song_id, n, int(e["seed"]), **({"voice": e["voice"]} if "voice" in e else {}))
-            elif "cost" in e:
-                self.lib.update(song_id, lambda s: s.update(cost=e["cost"]))
+                self.lib.add_take(song_id, n, int(e["seed"]))
             else:
                 self._event(e)
         try:
-            generate(song.get("engine") or song["kind"], request, self.lib.dir(song_id), event, flag)
+            engine.generate(song.get("engine") or song["kind"], request, self.lib.dir(song_id), event, flag)
         except engine.Stopped:
-            return self._end(song_id, "stopped", "You stopped this." + (
-                " Noiz may still finish it and charge for it." if song.get("engine") == "online" else ""))
+            return self._end(song_id, "stopped", "You stopped this.")
         except Exception as e:
             return self._end(song_id, "failed", str(e))
         if not self.lib.get(song_id)["takes"]:
@@ -254,7 +245,14 @@ class Worker:
             put(status="failed", message=str(e))
 
 
-def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
+OPEN = ("/login", "/login.js", "/style.css", "/api/login")      # what someone who isn't signed in can load
+OPEN_FOLDERS = ("/fonts/", "/assets/")
+
+
+def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door: login.Login | None = None) -> FastAPI:
+    """On your own computer by default. With a domain, everyone has to sign in, also on this computer."""
+    if domain and not (door and door.ready):
+        raise ValueError("Set a password before putting the studio on a domain.")
     lib = lib or Library()
     worker, installer = Worker(lib), engine.Installer()
     app = FastAPI(title=NAME, docs_url=None, redoc_url=None, openapi_url=None)
@@ -264,14 +262,26 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
     async def only_this_page(request: Request, call_next):
         """A website you visit must not be able to use the studio: refuse other host names and other origins."""
         host = request.headers.get("host", "")
-        if host.rsplit(":", 1)[0] not in ("127.0.0.1", "localhost"):
+        if domain:
+            if host.lower() != domain:
+                return JSONResponse({"detail": "Unknown address."}, 403)
+        elif host.rsplit(":", 1)[0] not in ("127.0.0.1", "localhost"):
             return JSONResponse({"detail": "This program only answers on this computer."}, 403)
         origin = request.headers.get("origin")
-        if request.method not in ("GET", "HEAD") and origin and origin != f"http://{host}":
+        if request.method not in ("GET", "HEAD") and (origin or domain) and origin != (f"https://{domain}" if domain else f"http://{host}"):
             return JSONResponse({"detail": "Request from another site refused."}, 403)
+        path = request.url.path
+        if domain and not (path in OPEN or path.startswith(OPEN_FOLDERS) or door.signed_in(request.cookies.get(login.COOKIE))):
+            if path.startswith("/api/"):
+                return JSONResponse({"detail": "Sign in first."}, 401)
+            return RedirectResponse("/login", 303)
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
-        response.headers["Cache-Control"] = "no-cache"
+        response.headers["Cache-Control"] = "private, no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "same-origin"
+        if domain:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         return response
 
     @app.exception_handler(KeyError)
@@ -282,24 +292,37 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
     def state(rev: int = 0):
         from ..separate import available_backend
         now = lib.rev                                    # read before the songs: a change in between is sent again
-        setup = installer.state()
-        setup["engines"]["online"] = dict(label="Online songs, remakes and voices", gb=0, vram=0, terms="",
-                                          installed=bool(online.load_key()))
-        return dict(name=NAME, version=VERSION, setup=setup, voices=create.VOICES, now=worker.now, rev=now,
+        return dict(name=NAME, version=VERSION, setup=installer.state(), now=worker.now, rev=now,
                     items=lib.all() if rev != now else None, shelf=lib.shelf(),
                     folder=str(lib.root), can_split=bool(available_backend()), ffmpeg=bool(shutil.which("ffmpeg")),
-                    keys=create.KEYS, languages=create.LANGUAGES, instruments=create.INSTRUMENTS, assist=worker.assist)
+                    keys=create.KEYS, spoken=create.SPOKEN, hosted=bool(domain), languages=create.LANGUAGES, instruments=create.INSTRUMENTS, assist=worker.assist)
 
     def need(key: str):
-        if key == "online":
-            if not online.load_key():
-                raise HTTPException(409, "Add your Noiz key first.")
-            return
         if not engine.installed(key):
             raise HTTPException(409, f"Install the {engine.ENGINES[key].label.lower()} engine first.")
 
     def problems(e: ValidationError) -> HTTPException:
         return HTTPException(422, " ".join(f"{x['loc'][0]}: {x['msg'].removeprefix('Value error, ')}." for x in e.errors()))
+
+    def voice_source(ref: str, allowed: bool) -> str:
+        """The recording to take a voice from. Voices made from a description aren't anyone's, and saved ones were asked about."""
+        path, item = worker.path(ref, VOICED), lib.get(ref.split("/")[0])
+        if not (allowed or item["settings"].get("voice") or item.get("engine") == "speech"):
+            raise HTTPException(422, "Confirm that this is your voice, or that you have the person's permission.")
+        return str(path)
+
+    @app.post("/api/voices")
+    def save_voice(r: NewVoice):
+        """Keeps up to 30 seconds of a recording as a voice to use again."""
+        src = Path(voice_source(r.source, r.allowed))
+        with sf.SoundFile(str(src)) as f:
+            f.seek(min(f.frames, int(r.start * f.samplerate)))
+            x, rate = f.read(30 * f.samplerate, dtype="float32", always_2d=True), f.samplerate
+        if len(x) < 5 * rate:
+            raise HTTPException(422, "The voice sample is too short. Use 10 to 30 seconds of clear talking.")
+        item = lib.new("audio", " ".join(r.name.split()) or "My voice", "Saved voice", dict(voice=True), "", "done")
+        sf.write(str(lib.dir(item["id"]) / "take_1.wav"), x, rate, subtype="PCM_24")
+        return lib.add_take(item["id"], 1, None)
 
     @app.post("/api/create/{kind}")
     async def make(kind: str, request: Request):
@@ -315,8 +338,8 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
                 ask = page.request(sf.info(str(src)).duration) | dict(source=str(src))
             else:
                 ask = page.request()
-            if getattr(page, "sample", "") and key == "online":
-                ask["sample"] = str(worker.path(page.sample, VOICED))
+            if getattr(page, "sample", "") and key == "voice":
+                ask["sample"] = voice_source(page.sample, page.allowed)
             if getattr(page, "start", "") and kind == "video":
                 ask["start"] = str(worker.path(page.start, ("image",)))
             if getattr(page, "reference", "") and key == "ace":
@@ -329,7 +352,7 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
             raise HTTPException(422, str(e))
         settings = page.model_dump(exclude={"title", "workspace"})
         settings["seed"] = ask["plan"][0]["seed"]
-        item = lib.new({"remake": "song", "voice": "speech"}.get(kind, kind), page.name(), page.about(), settings, page.workspace, engine=key)
+        item = lib.new("song" if kind == "remake" else kind, page.name(), page.about(), settings, page.workspace, engine=key)
         worker.add_item(item, ask)
         return item
 
@@ -337,12 +360,12 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
     async def assist(request: Request):
         try:
             page = create.Assist.model_validate(await request.json())
-            need(page.model)
+            need(page.engine)
             if worker.assist and worker.assist["status"] in ACTIVE:
                 raise HTTPException(409, "It's still working on the last one.")
-            ask = page.request() | dict(engine=page.model)
-            if page.task == "listen":
-                ask["source"] = str(worker.path(page.source, SOUNDING))
+            ask = page.request() | dict(engine=page.engine)
+            if page.task != "write":
+                ask["source"] = str(worker.path(page.source, (*SOUNDING, "speech")))
         except ValidationError as e:
             raise problems(e)
         except ValueError as e:
@@ -519,44 +542,37 @@ def create_app(lib: Library | None = None, on_quit=None) -> FastAPI:
         installer.start(key)
         return installer.state()
 
-    @app.post("/api/online")
-    def add_key(r: Key):
-        try:
-            online.save_key(r.key)
-        except ValueError as e:
-            raise HTTPException(422, str(e))
-        return {}
+    @app.get("/login")
+    def login_page():
+        return FileResponse(WEB / "login.html") if domain else RedirectResponse("/", 303)
 
-    @app.exception_handler(engine.EngineError)
-    async def not_done(_, e):
-        return JSONResponse({"detail": str(e)}, 502)
+    @app.post("/api/login")
+    def sign_in(r: Password, request: Request):
+        if not domain:
+            raise HTTPException(404, "There's no login on your own computer.")
+        # the web server in front adds the visitor's address last; anything before that can be made up
+        address = request.headers.get("x-forwarded-for", "").split(",")[-1].strip() or (request.client.host if request.client else "")
+        if wait := door.wait(address):
+            raise HTTPException(429, f"Too many wrong passwords. Try again in {wait // 60 + 1} minutes.")
+        token = door.sign_in(r.password, address)
+        if not token:
+            raise HTTPException(401, "That password isn't right.")
+        ok = JSONResponse({})
+        ok.set_cookie(login.COOKIE, token, max_age=login.DAYS * 86400, path="/", secure=True, httponly=True, samesite="lax")
+        return ok
 
-    @app.get("/api/online/voices")
-    def voices(mine: bool = False, find: str = Query("", max_length=80), page: int = Query(0, ge=0, le=500)):
-        return online.voices(mine, find, page)
-
-    @app.post("/api/online/voices")
-    def add_voice(r: NewVoice):
-        if not r.allowed:
-            raise HTTPException(422, "Confirm that this is your voice, or that you have the person's permission.")
-        return online.add_voice(str(worker.path(r.source, VOICED)), r.start, r.name, r.denoise)
-
-    @app.get("/api/online/voices/{voice}/sample")
-    def hear(voice: str = PathParam(pattern=create.VOICE_ID)):
-        return Response(online.hear(voice), media_type="audio/wav")
-
-    @app.delete("/api/online/voices/{voice}")
-    def drop_voice(voice: str = PathParam(pattern=create.VOICE_ID)):
-        online.drop_voice(voice)
-        return {}
-
-    @app.delete("/api/online")
-    def drop_key():
-        online.forget_key()
-        return {}
+    @app.post("/api/logout")
+    def sign_out(request: Request):
+        if domain:
+            door.sign_out(request.cookies.get(login.COOKIE))
+        gone = JSONResponse({})
+        gone.delete_cookie(login.COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+        return gone
 
     @app.post("/api/quit")
     def quit_():
+        if domain:
+            raise HTTPException(403, "The studio can't be closed from a browser. Sign out instead.")
         for flag in list(worker.cancel.values()):
             flag.set()
         if on_quit:

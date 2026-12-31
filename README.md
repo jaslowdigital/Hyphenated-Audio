@@ -45,12 +45,14 @@ Everything runs locally. Nothing is uploaded anywhere, and usage analytics are t
 
 ## Hyphenated Music Studio
 
-A separate program that makes and remakes songs, and makes speech, sounds, pictures and short clips, on your own computer. After each engine is installed once, it works offline. An optional, paid Online engine is there for songs, remakes and voices.
+A separate program that makes and remakes songs, and makes speech, sounds, pictures and short clips, on your own computer. After each engine is installed once, it works offline.
 
 - **Three song engines:** *Fast* aims for a tempo and key, borrows the sound of your audio and makes up to 8 minutes. *Composer* writes a score first, which you can edit, keep as MIDI, or play again in another style. *Classic* follows lyrics and style tags.
 - **Start from an idea:** describe a song and the Fast engine writes lyrics and styles for it.
 - **Remake:** play a song in a new style, redo one part, make it longer, add an instrument, or build a band around a single part. It can also write down the words of a recording.
 - **Score editor:** swap chords, change the tempo, give the sung tune to an instrument, and see whether the tune is still the same.
+- **Speech in your own voice:** record 10 to 30 seconds and it speaks your script in that voice, in 21 languages. Or describe a voice and use that. Moods, speed, and subtitles spoken at their own times. Only copy a voice that's yours, or that you have permission to use.
+- **Write down a recording:** turns speech into a script or timed subtitles.
 - **Finish:** clean up, split into stems, make MIDI and master, by hand or for every new song.
 
 ![Hyphenated Music Studio](docs/music-studio.png)
@@ -62,23 +64,19 @@ Each tab asks to install its engine the first time. These sizes and graphics car
 | Tab | Disk space | NVIDIA graphics card memory |
 |---|---|---|
 | Songs, Fast, and Remake | 28 GB | 12 GB |
-| Songs, Composer | 17 GB | 16 GB (24 GB for Turbo) |
+| Songs, Composer | 17 GB | 16 GB |
 | Songs, Classic | 31 GB | 12 GB |
+| Voices: your own voice, and writing down recordings | 12 GB | 8 GB |
 | Speech (English) | 11 GB | 4 GB |
 | Sounds | 18 GB | 12 GB |
 | Visuals, image | 41 GB | 16 GB |
 | Visuals, video | 43 GB | 24 GB |
 
+**On your own domain:** the same program can run on a server with an NVIDIA card, behind a login, so you can use it from any device. See [hosting/README.md](hosting/README.md).
+
 **The Composer has its own terms.** Its model, YuE2, is free for individual musicians and creators, who may sell the songs they make with it. A company needs a commercial license from its makers. The program shows this and asks you to accept it before installing.
 
-**Online (optional, paid).** Songs, Remake and Speech have an Online choice that uses [Noiz](https://noiz.ai), a separate paid service, with your own key. It needs no graphics card.
-
-- **Songs and remakes** come back as two versions. It needs lyrics, or an idea to write them from.
-- **Voices:** search Noiz's voices and listen first, save a copy of your own voice from a 10 to 30 second recording, or describe a new voice. Only copy a voice that's yours, or that you have permission to use.
-- **Speech:** moods such as Good night or Comfort, sliders for feeling and speed, and SRT subtitles spoken at their own times.
-- **What leaves your computer:** the words, songs and voice samples you use with Online go to noiz.ai. With every other engine, nothing does. The key is saved for your user account only, and you can remove it in the program.
-
-What the models can't do: sing in a real person's voice, or use lip sync, an end frame or reference pictures (Video). "Exclude styles" removes words from your request; a song model can still add a sound by itself. Leaving the lyrics empty asks for an instrumental, but it may still sing. Only remake music that's yours, or that you have permission to change.
+What the models can't do: sing in a real person's voice (Songs), or use lip sync, an end frame or reference pictures (Video). "Exclude styles" removes words from your request; a song model can still add a sound by itself. Leaving the lyrics empty asks for an instrumental, but it may still sing. Only remake music that's yours, or that you have permission to change.
 
 The Composer's score tools come from YuE's `yue2-music` skill, which is also in `.claude/skills/` for use with Claude Code. That skill can use SheetSage2 and MERT2 models; those are for non-commercial use only, and this program doesn't install them.
 

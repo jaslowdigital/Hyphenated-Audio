@@ -17,6 +17,7 @@ const ic = (name, label, onclick, more) => el("button", { type: "button", classN
 async function api(path, method = "GET", body, raw) {
   const r = await fetch("/api/" + path, { method, headers: body && !raw ? { "Content-Type": "application/json" } : {}, body: raw ? body : body && JSON.stringify(body) });
   const d = await r.json().catch(() => ({}));
+  if (r.status === 401) { unload(); location.replace("/login"); }
   if (!r.ok) throw new Error(typeof d.detail === "string" ? d.detail : Array.isArray(d.detail) ? d.detail.map(e => e.msg).join(" ") : "Something went wrong.");
   return d;
 }
@@ -74,18 +75,18 @@ Back to where I left my heart
 Leave it burning
 I'm in the yard`;
 const DEFAULTS = {
-  song: { model: "ace", idea: "", lyrics: "", styles: "", exclude: "", voice: "", gender: "", language: "", bpm: "", key: "", reference: "", composing: "full", turbo: true, score: "", scored: "", finish: false, personalize: false, custom: false, seconds: 180, max_mode: false, weirdness: 50, influence: 50, variety: "off", versions: 2, seed: "", title: "", workspace: "" },
-  remake: { model: "ace", keep: "high", mode: "cover", source: "", lyrics: "", styles: "", exclude: "", gender: "", language: "", max_mode: false, finish: false, closeness: 60, start: 0, end: 0, change: 50, where: "end", longer: 30, instrument: "drums", band: ["drums", "bass", "guitar"], mix: true, versions: 2, seed: "", title: "", workspace: "" },
-  speech: { model: "speech", voice: "0e4ab6ec", voice_name: "", sample: "", sample_from: "", denoise: false, allowed: false, wanted: "", joy: 0, tenderness: 0, sadness: 0, excitement: 0, speed: 100, enhance: false, script: "", tone: "", gender: "", background: false, music: "", music_level: 35, variety: "normal", versions: 1, seed: "", title: "", workspace: "" },
+  song: { model: "ace", idea: "", lyrics: "", styles: "", exclude: "", voice: "", gender: "", language: "", bpm: "", key: "", reference: "", composing: "full", score: "", scored: "", finish: false, personalize: false, custom: false, seconds: 180, max_mode: false, weirdness: 50, influence: 50, variety: "off", versions: 2, seed: "", title: "", workspace: "" },
+  remake: { mode: "cover", source: "", lyrics: "", styles: "", exclude: "", gender: "", language: "", max_mode: false, finish: false, closeness: 60, start: 0, end: 0, change: 50, where: "end", longer: 30, instrument: "drums", band: ["drums", "bass", "guitar"], mix: true, versions: 2, seed: "", title: "", workspace: "" },
+  speech: { model: "speech", sample: "", sample_title: "", sample_from: "", allowed: false, feeling: 50, hold: 50, speed: 100, language: "en", script: "", tone: "", gender: "", background: false, music: "", music_level: 35, variety: "normal", versions: 1, seed: "", title: "", workspace: "" },
   sound: { sound: "", type: "one-shot", bpm: "", key: "", exclude: "", seconds: 0, influence: 50, versions: 2, seed: "", title: "", workspace: "" },
   image: { prompt: "", look: "", character: "", aspect: "1:1", versions: 1, seed: "", title: "", workspace: "" },
   video: { prompt: "", look: "", character: "", aspect: "9:16", resolution: "480p", seconds: 5, start: "", music: "", music_from: "", exclude: "", versions: 1, seed: "", title: "", workspace: "" },
 };
-const OPTIONS = { song: ["language", "bpm", "key", "reference", "composing", "turbo", "score", "finish", "exclude", "voice", "gender", "personalize", "custom", "seconds", "max_mode", "weirdness", "influence", "variety", "versions", "seed"] };
+const OPTIONS = { song: ["language", "bpm", "key", "reference", "composing", "score", "finish", "exclude", "voice", "gender", "personalize", "custom", "seconds", "max_mode", "weirdness", "influence", "variety", "versions", "seed"] };
 const D = {}; { const old = store.get("drafts", {}); for (const k in DEFAULTS) D[k] = { ...structuredClone(DEFAULTS[k]), ...old[k] }; if (!store.get("drafts")) Object.assign(D.song, { lyrics: EXAMPLE, styles: "soul, warm piano, upright bass, nostalgic, mid tempo", title: "Porch Light" }); }
 const V = { tab: "Songs", simple: false, visual: "video", closed: {}, ...store.get("view", {}) };
 const kindNow = () => ({ Songs: "song", Remake: "remake", Speech: "speech", Sounds: "sound" })[V.tab] || V.visual;
-const engineOf = k => k === "song" ? D.song.model : k === "remake" ? (D.remake.mode === "cover" ? D.remake.model : "ace") : k === "speech" ? D.speech.model : k, engineNow = () => engineOf(kindNow());
+const engineOf = k => k === "song" ? D.song.model : k === "remake" ? "ace" : k === "speech" ? D.speech.model : k, engineNow = () => engineOf(kindNow());
 const saveView = () => store.set("view", V);
 let saveTimer; const touched = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.set("drafts", D), 250); refresh(); };
 let refreshers = [], drawn = ""; const refresh = () => { if (drawn === kindNow()) refreshers.forEach(f => f()); };       // not while moving to another page
@@ -117,7 +118,7 @@ const num = (k, placeholder, label) => { const i = el("input", { type: "text", i
 const line = (k, placeholder) => { const i = el("input", { type: "text", placeholder, value: D[kindNow()][k], maxLength: 300, aria: { label: placeholder } }); i.oninput = () => set(k, i.value); return i; };
 const versions = () => opt("Versions", "How many to make from the same page. Each one takes as long as the first.", seg("versions", [1, 2, 3, 4].map(n => [n, n])));
 const seed = () => opt("Seed", "The same seed, page and computer give the same result again. Empty picks a new one each time.", num("seed", "Random", "Seed"));
-const reset = () => ic("trash", "Reset these options", () => { const k = kindNow(), keepThese = ["model", "voice", "voice_name", "sample", "sample_from", "allowed", "wanted", "idea", "score", "scored", "mode", "source", "end", "lyrics", "styles", "script", "tone", "sound", "prompt", "title", "workspace", "start"]; for (const o in DEFAULTS[k]) if (!keepThese.includes(o)) D[k][o] = DEFAULTS[k][o]; touched(); draw(); });
+const reset = () => ic("trash", "Reset these options", () => { const k = kindNow(), keepThese = ["model", "sample", "sample_title", "sample_from", "allowed", "idea", "score", "scored", "mode", "source", "end", "lyrics", "styles", "script", "tone", "sound", "prompt", "title", "workspace", "start"]; for (const o in DEFAULTS[k]) if (!keepThese.includes(o)) D[k][o] = DEFAULTS[k][o]; touched(); draw(); });
 function clearBtn(k, what) { const b = ic("trash", `Clear ${what}`, () => { D[kindNow()][k] = ""; touched(); draw(); }); const f = () => b.disabled = !D[kindNow()][k]; f(); refreshers.push(f); return b; }
 function saveBtn(k, name, title) { const b = ic("save", title, () => { const v = D[kindNow()][k]; keep(name, title, (k === "lyrics" && D[kindNow()].title) || v.replace(/\[[^\]]*\]/g, "").trim().split("\n")[0], v); }); const f = () => b.disabled = !D[kindNow()][k].trim(); f(); refreshers.push(f); return b; }
 function ending() {
@@ -161,7 +162,7 @@ function stylesCard() {
 const PAGES = {
   song() {
     const d = D.song; if (V.simple) return [engines(), idea(), stylesCard(), lyricsCard(), ending()];
-    const mine = taste(), fast = d.model === "ace", online = d.model === "online", composer = d.model === "yue" || online, classic = d.model === "song", most = fast ? 480 : 240; if (d.seconds > most) d.seconds = most;
+    const mine = taste(), fast = d.model === "ace", composer = d.model === "yue", classic = d.model === "song", most = fast ? 480 : 240; if (d.seconds > most) d.seconds = most;
     return [engines(),
       el("div", { className: "trio" },
         btn([icon("plus"), "Audio"], e => pop(e.currentTarget, el("p", {}, "Adds your own audio to the library, to clean, split, turn into MIDI, master, remake, borrow the sound of, or put under speech and video."), action("file", "Upload audio", () => upload("audio/*,.wav,.flac,.mp3,.aif,.aiff,.ogg,.m4a")), action("mic", "Record audio", record))),
@@ -177,30 +178,29 @@ const PAGES = {
         fast && opt("Sound like", "Borrows the sound and mood of one of your songs or recordings, not its tune. To keep the tune, use Remake.", songPick("reference", "Choose audio"), d.reference && ic("trash", "Stop borrowing its sound", () => { set("reference", ""); draw(); })),
         composer ? opt("Composing", "Melody and chords gives you the most to edit. Melody only leaves the backing free. No score is the least predictable, and leaves nothing to edit.", pickList("composing", [["full", "Melody and chords"], ["melody", "Melody only"], ["off", "No score"]], "Composing")) :
         opt("Duration", fast ? "Auto lets the engine choose a length that suits the words." : "Auto lets the song end when it's done, up to 4 minutes. Custom sets the longest it may be.", d.custom && slider("seconds", 30, most, 10, clock, "Longest duration"), seg("custom", [[true, "Custom"], [false, "Auto"]], true)),
-        composer && !online && opt("Turbo", "Performs all versions together instead of one after another, about a third faster in its makers' tests. It needs a card with 24 GB of memory and Variety and Style influence at their defaults. Otherwise versions are made one by one.", seg("turbo", [[false, "Off"], [true, "On"]])),
         !composer && opt("Max mode", fast ? "Uses the larger, slower model: about six times as many steps, for more detail." : "Spends three times as many steps turning the song into audio. Slower, for cleaner sound.", seg("max_mode", [[false, "Off"], [true, "On"]])),
-        !online && opt("Weirdness", "Low plays it safe. High takes more chances, and more of them go wrong.", slider("weirdness", 0, 100, 5, v => v + "%", "Weirdness")),
-        !online && opt("Style influence", "How closely to follow your words and styles. Very high can sound harsh.", slider("influence", 0, 100, 5, v => v + "%", "Style influence")),
-        !online && opt("Variety", "Makes each version more different from the one before.", pickList("variety", [["off", "Off"], ["low", "Low"], ["normal", "Normal"], ["high", "High"]], "Variety")),
+        opt("Weirdness", "Low plays it safe. High takes more chances, and more of them go wrong.", slider("weirdness", 0, 100, 5, v => v + "%", "Weirdness")),
+        opt("Style influence", "How closely to follow your words and styles. Very high can sound harsh.", slider("influence", 0, 100, 5, v => v + "%", "Style influence")),
+        opt("Variety", "Makes each version more different from the one before.", pickList("variety", [["off", "Off"], ["low", "Low"], ["normal", "Normal"], ["high", "High"]], "Variety")),
         opt("Personalize", "Adds the styles you use most in songs you marked as favorites.", seg("personalize", [[false, "Off"], [true, "On"]]), el("span", { className: "hint" }, mine.length ? "My taste: " + mine.join(", ") : "Mark some songs as favorites to build your taste.")),
-        finishing(), !online && versions(), !online && seed()), () => [d.gender, d.custom && !composer && clock(d.seconds), d.finish && "Finish after", d.max_mode && "Max", d.exclude && "Exclusions"].filter(Boolean).join(", ")),
+        finishing(), versions(), seed()), () => [d.gender, d.custom && !composer && clock(d.seconds), d.finish && "Finish after", d.max_mode && "Max", d.exclude && "Exclusions"].filter(Boolean).join(", ")),
       ending()];
   },
   speech() {
     const d = D.speech;
-    const online = d.model === "online";
-    return [where("speech", "Noiz speaks it on its own computers, for a fee. It can use your own voice and add feeling. Your script and voice sample are sent there."),
-      online && voiceCard(),
-      card("script", "Script", [online && ic("file", "Open a text or subtitle file", () => { const i = el("input", { type: "file", accept: ".txt,.srt" }); i.onchange = async () => { if (i.files[0]) { set("script", (await i.files[0].text()).slice(0, 60000)); draw(); } }; i.click(); }), clearBtn("script", "script")],
-        [text("script", "script", online ? "Write or paste your speech. Subtitles in SRT format are spoken at their own times." : "Write or paste your speech, in English", 9, online ? 60000 : 6000),
-          online && el("div", { className: "chips" }, ["Hmm...", "Ah...", "Uh...", "Hehe", "Haha", "Aww...", "Oh?", "Pfft", "Whew...", "~"].map(w => btn(w, () => { const t = $("script"), i = t.selectionStart; t.setRangeText(w === "~" ? "~" : (/\S$/.test(t.value.slice(0, i)) ? " " : "") + w + " ", i, t.selectionEnd, "end"); t.focus(); set("script", t.value); }, { className: "chip", title: "Adds this where the cursor is" })))]),
-      online && feelingCard(),
-      !online && !V.simple && card("tone", "Tone", [clearBtn("tone", "tone")], text("tone", "tone", "Describe the delivery: warm, slow, whispered, excited, in a large hall", 4, 600)),
+    const mine = d.model === "voice";
+    return [el("div", { className: "models" }, seg("model", [["speech", "Describe a voice"], ["voice", "Use a voice"]], true), el("p", {}, mine ? "Speaks your script in a voice from a recording: yours, one you saved, or one you described." : "Speaks in a voice made from your description. Like one? Choose Use this voice to keep it for other scripts.")),
+      mine && voiceCard(),
+      card("script", "Script", [ic("ear", "Write down a recording", transcribe), ic("file", "Open a text or subtitle file", () => { const i = el("input", { type: "file", accept: ".txt,.srt" }); i.onchange = async () => { if (i.files[0]) { set("script", (await i.files[0].text()).slice(0, 60000)); draw(); } }; i.click(); }), clearBtn("script", "script")],
+        [text("script", "script", mine ? "Write or paste your speech. Subtitles in SRT format are spoken at their own times." : "Write or paste your speech, in English", 9, 60000), helpBusy() && S.assist.task === "transcribe" && helpLine(),
+          mine && el("div", { className: "chips" }, ["Hmm...", "Ah...", "Uh...", "Hehe", "Haha", "Aww...", "Oh?", "Whew..."].map(w => btn(w, () => { const t = $("script"), i = t.selectionStart; t.setRangeText((/\S$/.test(t.value.slice(0, i)) ? " " : "") + w + " ", i, t.selectionEnd, "end"); t.focus(); set("script", t.value); }, { className: "chip", title: "Adds this where the cursor is" })))]),
+      mine && moodCard(),
+      !mine && card("tone", "Tone", [clearBtn("tone", "tone")], [text("tone", "tone", "Describe the delivery: warm, slow, whispered, excited, in a large hall", 4, 600), el("div", { className: "chips" }, VOICES.map(([n, tone, gender]) => btn(n, () => { Object.assign(d, { tone, gender }); touched(); draw(); }, { className: "chip" })))]),
       !V.simple && card("speech-more", "Advanced", [reset()], el("div", { className: "opts" },
-        !online && opt("Vocal gender", "Click again to let it choose.", seg("gender", [["male", "Male", 1], ["female", "Female", 1]])),
+        !mine && opt("Vocal gender", "Click again to let it choose.", seg("gender", [["male", "Male", 1], ["female", "Female", 1]])),
         opt("Background music", "Plays one of your songs quietly under the voice.", seg("background", [[false, "Off"], [true, "On"]], true)),
         d.background && opt("Song", "", songPick("music", "Choose a song")), d.background && opt("Music level", "", slider("music_level", 0, 100, 5, v => v + "%", "Music level")),
-        !online && opt("Variety", "Low is steady and even. High is more expressive.", pickList("variety", [["low", "Low"], ["normal", "Normal"], ["high", "High"]], "Variety")), online ? opt("Versions", "Each one is made, and paid for, separately.", seg("versions", [1, 2, 3, 4].map(n => [n, n]))) : [versions(), seed()])),
+        opt("Variety", "Low is steady and even. High is more expressive.", pickList("variety", [["low", "Low"], ["normal", "Normal"], ["high", "High"]], "Variety")), versions(), seed())),
       ending()];
   },
   sound() {
@@ -227,54 +227,37 @@ const PAGES = {
         el("div", { className: "opt" }, line("exclude", "Exclude"), about("The model is told to steer away from these.")), versions(), seed())), ending()];
   },
 };
-/* ---- voices: a sample of yours, ready-made ones, and new ones from a description */
-const MOODS = { goodnight: ["Good night", 20, 70, 0, 0, 85], morning: ["Good morning", 60, 30, 0, 0, 100], comfort: ["Comfort", 0, 80, 30, 0, 80], celebrate: ["Celebration", 90, 0, 0, 70, 110], chat: ["Just chatting", 40, 20, 0, 0, 100], plain: ["Plain", 0, 0, 0, 0, 100] };
+/* ---- voices */
+const VOICES = [["Warm storyteller", "warm, low and unhurried, like reading a bedtime story", "male"], ["Kind older woman", "soft, slightly raspy and gentle, a little slow", "female"], ["Radio host", "bright, confident and energetic, at a fast pace", "male"], ["Calm guide", "very calm, quiet and slow", "female"], ["Movie trailer", "very deep, dramatic and slow", "male"], ["Best friend", "cheerful, expressive and quick", "female"]];
+const MOODS = { night: ["Good night", 35, 35, 85], morning: ["Good morning", 60, 50, 100], comfort: ["Comfort", 45, 30, 80], party: ["Celebration", 90, 40, 110], chat: ["Just chatting", 55, 50, 100], plain: ["Plain", 50, 50, 100] };
+const isVoice = x => x.i.settings.voice || x.i.engine === "speech";
+function useVoice(s, t) { Object.assign(D.speech, { model: "voice", sample: `${s.id}/${t.n}`, sample_title: s.title.slice(0, 120), sample_from: "", allowed: false }); V.tab = "Speech"; saveView(); touched(); draw(); $("panel").scrollTop = 0; }
 function voiceCard() {
-  const d = D.speech, talk = () => media(["audio", "speech"]).filter(x => !x.i.settings.description), mine = d.sample && talk().find(x => x.ref === d.sample); if (d.sample && !mine) d.sample = "";
-  const use = ref => { Object.assign(d, { sample: ref, sample_from: "", allowed: false }); touched(); draw(); }, own = f => async () => { const i = await f(); if (i) use(i.id + "/1"); };
-  const made = media(["speech"]).filter(x => x.t.voice);
-  const b = btn(mine ? mine.title : "Use my own voice", e => chooser(e.currentTarget, { list: talk, empty: "Record or upload 10 to 30 seconds of clear talking, with no music.", pick: x => use(x.ref), extra: [action("mic", "Record a voice", own(record)), action("file", "Upload a voice", own(() => upload("audio/*,.wav,.flac,.mp3,.m4a,.ogg"))), d.sample && action("trash", "Stop using this voice", () => use(""))].filter(Boolean) }), { className: "chip" });
-  const pick = btn([icon("again"), d.voice_name || S.voices?.[d.voice] || "Choose a voice"], browse, { className: "chip", disabled: !S.setup.engines.online.installed });
-  const save = btn([icon("save"), "Save this voice"], async () => { if (!d.allowed) return note("Tick the box first: it's your voice, or you have permission.", true); const name = await askName("Name this voice", mine.title); if (!name) return; note("Saving the voice"); try { const v = await api("online/voices", "POST", { source: d.sample, start: +d.sample_from || 0, name, denoise: d.denoise, allowed: true }); Object.assign(d, { voice: v.id, voice_name: v.title, sample: "" }); touched(); draw(); note(`Saved ${v.title} to your Noiz account.`); } catch (e) { note(e.message, true); } }, { className: "chip", title: "Keeps it in your Noiz account, so you can use it again without the recording" });
-  const ok = el("input", { type: "checkbox", checked: d.allowed }); ok.onchange = () => set("allowed", ok.checked);
-  const w = el("textarea", { rows: 2, maxLength: 1000, value: d.wanted, placeholder: "A woman around 60 with a low, smoky voice, slow and kind, slight Southern accent", aria: { label: "Describe a voice" } }), go = btn([icon("wand"), "Design voices"], async () => { go.disabled = true; try { await api("create/voice", "POST", { description: d.wanted, workspace: d.workspace }); note("Designing voices. Listen in your library, then choose Use this voice."); await poll(); } catch (e) { note(e.message, true); } f(); }, { className: "chip" });
-  const f = () => go.disabled = d.wanted.trim().length < 20 || !S.setup.engines.online.installed; w.oninput = () => set("wanted", w.value); f(); refreshers.push(f);
-  return card("voice", "Voice", [], [el("div", { className: "opts flat" },
-    opt("My voice", "Copies the voice in a recording. Use 10 to 30 seconds of one person talking clearly.", b),
-    mine && opt("Start the sample at (seconds)", "Up to 30 seconds are sent, from here.", num("sample_from", "0", "Start the sample at")),
-    mine && opt("Reduce noise", "Cleans up the recording when you save the voice.", seg("denoise", [[false, "Off"], [true, "On"]])),
-    mine ? [el("label", { className: "check" }, ok, el("span", {}, "This is my voice, or I have this person's permission to copy it")), el("div", { className: "chips" }, save)] : opt("Voice", "Search Noiz's voices and the ones you saved, and listen before you choose.", pick)),
-    !mine && el("div", {}, el("p", { className: "why" }, "Or describe a new voice, and choose from a few. It's a made-up voice, not a copy of a real person."), w, el("div", { className: "chips" }, go, made.length > 0 && btn("My designed voices", e => chooser(e.currentTarget, { list: () => made, empty: "", pick: x => useVoice(x.i, x.t) }), { className: "chip" })))]);
+  const d = D.speech, all = () => media(["audio", "speech"]), x = d.sample && all().find(v => v.ref === d.sample); if (d.sample && !x) d.sample = "";
+  const own = f => async () => { const i = await f(); if (i) useVoice(i, i.takes[0]); }, sure = x && isVoice(x), ok = el("input", { type: "checkbox", checked: d.allowed }); ok.onchange = () => { set("allowed", ok.checked); note(""); };
+  const pick = btn(x ? x.title : "Built-in voice", e => chooser(e.currentTarget, { list: () => all().sort((a, b) => !!isVoice(b) - !!isVoice(a)), empty: "Record or upload 10 to 30 seconds of one person talking clearly, with no music.", find: "Find a voice", pick: v => useVoice(v.i, v.t), extra: [action("mic", "Record a voice", own(record)), action("file", "Upload a voice", own(() => upload("audio/*,.wav,.flac,.mp3,.m4a,.ogg"))), x && action("trash", "Use the built-in voice", () => { d.sample = d.sample_title = ""; touched(); draw(); })].filter(Boolean) }), { className: "chip" });
+  const save = btn([icon("save"), "Save this voice"], async () => { if (!d.allowed) return note("Tick the box first: it's your voice, or you have permission.", true); const name = await askName("Name this voice", x.title); if (!name) return; try { const i = await api("voices", "POST", { source: d.sample, start: +d.sample_from || 0, name, allowed: true }); await poll(); useVoice(i, i.takes[0]); note(`Saved ${i.title}.`); } catch (e) { note(e.message, true); } }, { className: "chip" });
+  return card("voice", "Voice", [], [el("div", { className: "opts flat" }, opt("Voice", "Choose a recording, a voice you saved, or speech made from a description.", x && ic("play", "Play this voice", () => same(x.i, x.t) ? toggle() : play(x.i, x.t)), pick),
+    x && !sure && opt("Start the sample at (seconds)", "Up to 30 seconds are used, from here.", num("sample_from", "0", "Start the sample at"))),
+    x && !sure && el("label", { className: "check sure" }, ok, el("span", {}, "This is my voice, or I have this person's permission to copy it")), x && !sure && el("div", { className: "chips" }, save)]);
 }
-function useVoice(s, t) { Object.assign(D.speech, { model: "online", voice: t.voice, voice_name: `${s.title.replace(/^Voice: /, "").slice(0, 60)} (${t.n})`, sample: "", allowed: false }); V.tab = "Speech"; saveView(); touched(); draw(); $("panel").scrollTop = 0; }
-function browse() {
-  let mine = false, page = 0, asked = 0, timer2; const d = D.speech, box = el("div", { className: "voices" }), says = el("p", { className: "sub", aria: { role: "status" } }), q = el("input", { className: "field", type: "search", placeholder: "Search by name, accent or mood", maxLength: 80, aria: { label: "Search voices" } }), sound = new Audio();
-  const more = btn("Show more", () => { page++; load(true); }, { className: "chip", hidden: true });
-  const kinds = [["Noiz voices", false], ["My saved voices", true]].map(([t, v]) => btn(t, () => { mine = v; kinds.forEach((k, i) => k.setAttribute("aria-pressed", !!i === v)); page = 0; load(); }, { aria: { pressed: !v } }));
-  async function load(add) {
-    const id = ++asked; says.textContent = "Loading voices"; if (!add) box.replaceChildren(); more.hidden = true;
-    try {
-      const r = await api(`online/voices?mine=${mine}&find=${encodeURIComponent(q.value)}&page=${page}`); if (id !== asked) return;
-      box.append(...r.voices.map(v => { const row = el("div", { className: "entry" }, v.plays && ic("play", `Listen to ${v.title}`, async () => { audio.pause(); sound.src = `/api/online/voices/${v.id}/sample`; says.textContent = `Loading ${v.title}`; try { await sound.play(); says.textContent = `Playing ${v.title}`; } catch (e) { if (e.name !== "AbortError") says.textContent = "This voice has no sample to play."; } }), el("button", { type: "button", className: "pick", onclick() { Object.assign(d, { voice: v.id, voice_name: v.title }); touched(); $("dialog").close(""); draw(); } }, el("strong", {}, v.title), v.text && el("span", {}, v.text)),
-        mine && ic("trash", `Delete ${v.title}`, async e => { const b = e.currentTarget; if (b.dataset.sure) { try { await api(`online/voices/${v.id}`, "DELETE"); row.remove(); if (d.voice === v.id) { Object.assign(d, { voice: DEFAULTS.speech.voice, voice_name: "" }); touched(); } says.textContent = `Deleted ${v.title}.`; } catch (x) { says.textContent = x.message; } } else { b.dataset.sure = 1; says.textContent = `Click again to delete ${v.title} from your Noiz account.`; } })); return row; }));
-      more.hidden = !r.voices.length || box.children.length >= r.total; says.textContent = box.children.length ? "" : mine ? "You haven't saved a voice yet." : "No voices match.";
-    } catch (e) { if (id === asked) says.textContent = e.message; }
-  }
-  q.oninput = () => { clearTimeout(timer2); timer2 = setTimeout(() => { page = 0; load(); }, 400); }; q.onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
-  dialog(true, el("h2", {}, "Find a voice"), el("div", { className: "seg", aria: { role: "group" } }, kinds), q, says, box, more, ends("Close", "")).then(() => { asked++; sound.pause(); draw(); }); load();
+function moodCard() {
+  const d = D.speech, keys = ["feeling", "hold", "speed"], now = Object.keys(MOODS).find(k => keys.every((x, i) => d[x] === MOODS[k][i + 1])), pc = v => v + "%";
+  return card("mood", "Mood", [], [el("div", { className: "chips wrap" }, Object.entries(MOODS).map(([k, m]) => btn(m[0], () => { keys.forEach((x, i) => d[x] = m[i + 1]); touched(); draw(); }, { className: "chip", aria: { pressed: now === k } }))),
+    el("div", { className: "opts flat" }, !V.simple && [opt("Feeling", "Low is flat and steady. High is dramatic, and goes wrong more often.", slider("feeling", 0, 100, 5, pc, "Feeling")), opt("Keep to the sample", "High follows the rhythm of the recording. Low is looser and calmer.", slider("hold", 0, 100, 5, pc, "Keep to the sample")), opt("Speed", "", slider("speed", 60, 150, 5, pc, "Speed"))],
+      opt("Language", "The voice can speak a language the person doesn't, often with an accent.", pickList("language", Object.entries(S.spoken || { en: "English" }), "Language")))]);
 }
-function feelingCard() {
-  const d = D.speech, now = Object.entries(MOODS).find(([, m]) => ["joy", "tenderness", "sadness", "excitement", "speed"].every((k, i) => d[k] === m[i + 1]))?.[0], pc = v => v + "%";
-  return card("feeling", "Feeling", [], [el("div", { className: "chips wrap" }, Object.entries(MOODS).map(([k, m]) => btn(m[0], () => { ["joy", "tenderness", "sadness", "excitement", "speed"].forEach((x, i) => d[x] = m[i + 1]); touched(); draw(); }, { className: "chip", aria: { pressed: now === k } }))),
-    !V.simple && el("div", { className: "opts flat" }, [["joy", "Joy"], ["tenderness", "Tenderness"], ["sadness", "Sadness"], ["excitement", "Excitement"]].map(([k, n]) => opt(n, "", slider(k, 0, 100, 10, pc, n))), opt("Speed", "", slider("speed", 50, 150, 5, pc, "Speed")),
-      opt("Add feeling by itself", "Noiz reads the script and marks where the feeling changes. It can change small things in the wording.", seg("enhance", [[false, "Off"], [true, "On"]])))]);
+function transcribe(e) {
+  if (!S.setup.engines.voice.installed) return note("Install the Voices engine first: choose Use a voice.", true); if (helpBusy()) return note("It's still working on the last one.", true);
+  chooser(e.currentTarget, { list: () => media(["audio", "speech", "song"]), empty: "Record or upload some speech first.", extra: [action("mic", "Record", record), action("file", "Upload audio", () => upload("audio/*,.wav,.flac,.mp3,.m4a,.ogg"))], pick: async x => {
+    const how = await dialog(false, el("h2", {}, "Write this down?"), el("p", {}, `What's said in "${x.title}" replaces what's in Script now. Check it after: it can mishear words.`), el("div", { className: "end" }, el("button", { value: "" }, "Cancel"), el("button", { value: "timed" }, "As subtitles"), el("button", { value: "script", className: "main" }, "Words only")));
+    if (how) help({ task: "transcribe", source: x.ref }, r => { D.speech.script = r[how] || r.script; touched(); });
+  } });
 }
 
 /* ---- engines, ideas, scores and remakes */
-const MODELS = { ace: ["Fast", "The quickest. Aims for a tempo and key, borrows the sound of your audio, and makes up to 8 minutes."], yue: ["Composer", "Writes a score first. Edit it, keep it as MIDI, or play the same tune again in another style."], song: ["Classic", "Follows your lyrics and style tags, up to 4 minutes."], online: ["Online", "Needs no graphics card. Noiz makes two versions on its own computers, for a fee, and your words are sent there. At its listed prices, a 3-minute song is about 2,700 credits or 3 cents."] };
-const engines = () => el("div", { className: "models" }, seg("model", Object.entries(MODELS).map(([k, [n]]) => [k, n]), true), el("p", {}, MODELS[D.song.model][1]), D.song.model === "online" && dropKey());
-const dropKey = () => S.setup?.engines.online.installed && el("p", {}, btn("Remove my Noiz key", async () => { if (await ask("Remove your key?", "The Online choices stop working until you add one again.", "Remove")) act(async () => { await api("online", "DELETE"); }).then(draw); }, { className: "chip" }));
-const where = (offline, online) => el("div", { className: "models" }, seg("model", [[offline, "Offline"], ["online", "Online"]], true), el("p", {}, D[kindNow()].model === "online" ? online : "Made on this computer. Nothing is sent anywhere."), D[kindNow()].model === "online" && dropKey());
+const MODELS = { ace: ["Fast", "The quickest. Aims for a tempo and key, borrows the sound of your audio, and makes up to 8 minutes."], yue: ["Composer", "Writes a score first. Edit it, keep it as MIDI, or play the same tune again in another style."], song: ["Classic", "Follows your lyrics and style tags, up to 4 minutes."] };
+const engines = () => el("div", { className: "models" }, seg("model", Object.entries(MODELS).map(([k, [n]]) => [k, n]), true), el("p", {}, MODELS[D.song.model][1]));
 const finishing = () => opt("Finish after", "Every version is cleaned up, split into stems, turned into MIDI and mastered as soon as it's made. This adds several minutes.", seg("finish", [[false, "Off"], [true, "On"]]));
 let helping = null;                                     // what to do with the writing help that's on its way
 async function help(body, use) { try { const a = await api("assist", "POST", body); helping = { id: a.id, use }; S.assist = a; draw(); await poll(); } catch (e) { tell("That didn't work", e.message); } }
@@ -291,7 +274,7 @@ function idea() {
     help({ task: "write", idea: d.idea, language: V.simple ? "" : d.language }, x => { Object.assign(d, { lyrics: x.lyrics, styles: x.styles.replace(/\s*\n+\s*/g, " ").slice(0, 1000) }); if (!V.simple) { d.bpm = x.bpm >= 40 && x.bpm <= 220 ? String(x.bpm) : ""; d.key = S.keys.includes(x.key) ? x.key : ""; } touched(); });
   }, { className: "chip" });
   const f = () => go.disabled = !d.idea.trim() || helpBusy() || !canHelp(); t.oninput = () => set("idea", t.value); f(); refreshers.push(f);
-  return card("idea", "Start from an idea", [], [t, d.model === "online" ? el("p", { className: "why" }, "If you leave the lyrics empty, they're written from this idea.") : el("div", { className: "chips" }, go), d.model !== "online" && !canHelp() && el("p", { className: "why" }, "Writing help comes with the Fast engine."), helpBusy() && S.assist.task === "write" && helpLine()]);
+  return card("idea", "Start from an idea", [], [t, el("div", { className: "chips" }, go), !canHelp() && el("p", { className: "why" }, "Writing help comes with the Fast engine."), helpBusy() && S.assist.task === "write" && helpLine()]);
 }
 
 let sheet = null, sheetTimer, sheetAsk = 0;             // the score on the page, as the program reads it
@@ -301,7 +284,7 @@ async function readScore(body = {}) {
   catch (e) { if (mine !== sheetAsk) return; if (body.do) return tell("That didn't work", e.message); sheet = { for: d.score, wrong: e.message }; }
 }
 function scoreCard() {
-  const d = D.song, t = el("textarea", { id: "score", className: "abc", rows: 8, maxLength: 60000, value: d.score, spellcheck: false, placeholder: "A score is written by itself. To edit one, choose Edit score on a finished Composer song.", aria: { label: "Score" } });
+  const d = D.song, t = el("textarea", { id: "score", className: "abc", rows: 8, maxLength: 60000, value: d.score, spellcheck: false, placeholder: "The Composer writes a score by itself. To edit one, choose Edit score on a finished Composer song.", aria: { label: "Score" } });
   const roll = el("canvas", { className: "roll", aria: { role: "img", label: "The melody, with its chords above" } }), says = el("p", { className: "why", aria: { role: "status" } }), tools = el("div", { className: "chips wrap" });
   const show = () => {
     const x = sheet; roll.parentNode.hidden = !x?.notes; tools.hidden = !x?.notes; says.className = x?.wrong ? "msg" : "why";
@@ -342,17 +325,16 @@ PAGES.remake = () => {
   const from = el("section", { className: "card from" }, el("div", { className: "line" }, icon("note"), el("span", { className: "name" }, x ? x.title : "Start with a song or recording", x && el("small", {}, `Version ${x.t.n}, ${clock(x.t.seconds)}`)), x && ic("play", "Play the original", () => same(x.i, x.t) ? toggle() : play(x.i, x.t)), pick),
     !x && el("p", { className: "why" }, "Use your own music, or music you have permission to change."));
   if (!x) return [from];
-  const online = engineNow() === "online"; const sing = d.mode !== "add" || /vocals/.test(d.instrument), tuned = ["cover", "section", "extend"].includes(d.mode);
+  const sing = d.mode !== "add" || /vocals/.test(d.instrument), tuned = ["cover", "section", "extend"].includes(d.mode);
   const listen = el("div", { className: "chips" }, btn([icon("ear"), "Write down its words and style"], async () => {
-    if ((d.lyrics.trim() || d.styles.trim()) && !await ask("Replace the lyrics and styles?", (online ? "The lyrics will be replaced by what's heard in the original. " : "They'll be replaced by what the engine hears in the original. ") + "Check them after: it can mishear words.", "Replace")) return;
-    if (online && !await ask("Send this song to Noiz?", "It writes down the words online, and charges about 100 credits if it hears singing.", "Send it")) return; help({ task: "listen", source: d.source, model: online ? "online" : "ace" }, r => { d.lyrics = r.lyrics; if (r.styles) d.styles = r.styles.replace(/\s*\n+\s*/g, " ").slice(0, 480); d.language = r.language in S.languages ? r.language : ""; touched(); });
-  }, { className: "chip", disabled: helpBusy() || !(online ? S.setup.engines.online.installed : canHelp()) }));
+    if ((d.lyrics.trim() || d.styles.trim()) && !await ask("Replace the lyrics and styles?", "They'll be replaced by what the engine hears in the original. Check them after: it can mishear words.", "Replace")) return;
+    help({ task: "listen", source: d.source }, r => { d.lyrics = r.lyrics; d.styles = r.styles.replace(/\s*\n+\s*/g, " ").slice(0, 480); d.language = r.language in S.languages ? r.language : ""; touched(); });
+  }, { className: "chip", disabled: helpBusy() || !canHelp() }));
   return [from,
     el("div", { className: "modes", aria: { role: "group", label: "How to remake it" } }, Object.entries(MODES).map(([k, [n]]) => btn(n, () => { set("mode", k); draw(); }, { aria: { pressed: d.mode === k } })), el("p", {}, MODES[d.mode][1])),
-    d.mode === "cover" && where("ace", "Noiz remakes it on its own computers, for a fee. Your song and words are sent there, and two versions come back."),
     d.mode === "section" && region(x),
     el("div", { className: "opts flat" },
-      online && opt("Keep the original", "The tune is kept either way.", seg("keep", [["high", "Tune and chords"], ["main_melody", "Tune only"]])), d.mode === "cover" && !online && opt("Keep the original", "High stays close to the original's tune and rhythm. Low keeps only a hint of it.", slider("closeness", 0, 100, 5, v => v + "%", "Keep the original")),
+      d.mode === "cover" && opt("Keep the original", "High stays close to the original's tune and rhythm. Low keeps only a hint of it.", slider("closeness", 0, 100, 5, v => v + "%", "Keep the original")),
       d.mode === "section" && opt("How different", "Low is a light touch-up. High makes something new there.", slider("change", 0, 100, 5, v => v + "%", "How different")),
       d.mode === "extend" && opt("Add music", "", seg("where", [["end", "After the end"], ["start", "Before the start"]])), d.mode === "extend" && opt("How much longer", "", slider("longer", 5, 120, 5, clock, "How much longer")),
       d.mode === "add" && opt("Instrument", "", (() => { const p = pickList("instrument", Object.entries(S.instruments), "Instrument"), c = p.onchange; p.onchange = () => { c(); draw(); }; return p; })()),
@@ -361,7 +343,7 @@ PAGES.remake = () => {
     stylesCard(), listen, helpBusy() && S.assist.task === "listen" && helpLine(), sing && lyricsCard(),
     card("remake-more", "More options", [reset()], el("div", { className: "opts" }, el("div", { className: "opt" }, line("exclude", "Exclude styles"), about("Takes these words out of your styles.")),
       sing && opt("Vocal gender", "Click again to leave it open.", seg("gender", [["male", "Male", 1], ["female", "Female", 1]])), sing && opt("Language", "Auto works it out from the words.", pickList("language", [["", "Auto"], ...Object.entries(S.languages)], "Language")),
-      tuned && !online && opt("Max mode", "Uses the larger, slower model: about six times as many steps, for more detail.", seg("max_mode", [[false, "Off"], [true, "On"]])), finishing(), !online && versions(), !online && seed())), ending()];
+      tuned && opt("Max mode", "Uses the larger, slower model: about six times as many steps, for more detail.", seg("max_mode", [[false, "Off"], [true, "On"]])), finishing(), versions(), seed())), ending()];
 };
 const LOOKS = [["Film", "35mm film, soft grain, natural light"], ["Neon night", "night city, neon reflections, shallow depth of field"], ["Oil painting", "thick oil paint, visible brush strokes"], ["Studio portrait", "studio lighting, plain backdrop, sharp focus"], ["Vintage poster", "1970s screen print, limited colors, paper texture"], ["Black and white", "high contrast black and white photography"], ["Anime", "hand-drawn animation, clean lines, vivid colors"], ["Dreamlike", "surreal, soft haze, floating light"]];
 const character = () => btn([icon("plus"), D[kindNow()].character ? "Character on" : "Character"], e => { const k = kindNow(); shelf(e.currentTarget, "characters", "Describe someone once, then put them in any picture.", x => { D[k].character = x.text; touched(); draw(); }, [el("p", {}, "A saved description. The model follows it, but faces can change between pictures."), action("plus", "New character", () => describe("characters", "character", "New character", "a singer in her 40s with silver braids and a red velvet jacket")), D[k].character && action("trash", "Stop using this character", () => { D[k].character = ""; touched(); draw(); })].filter(Boolean)); });
@@ -397,21 +379,16 @@ let S = { items: [], shelf: { lyrics: [], styles: [], voices: [], characters: []
 const note = (t, bad) => { $("note").textContent = t; $("note").className = bad ? "bad" : ""; };
 function drawBar() {
   const k = kindNow(), e = S.setup?.engines, two = (a, b, on, fn) => el("div", { className: "seg", aria: { role: "group" } }, [a, b].map((t, i) => btn(t, () => { fn(!i); saveView(); draw(); }, { aria: { pressed: on === !i } })));
-  const model = btn([el("span", { className: "dot " + (S.now ? "busy" : e?.[engineNow()].installed ? "on" : "") }), "Engine", icon("down")], () => pop(model, el("p", {}, "Each kind has its own engine. They run on this computer, except Online."), ...Object.entries(S.setup.engines).map(([key, x]) => el("div", { className: "entry" }, el("button", { type: "button", className: "pick", onclick() { shut(); if (key === "image" || key === "video") { V.visual = key; V.tab = "Visuals"; } else if (MODELS[key]) { if (key !== "online" || V.tab !== "Speech") V.tab = "Songs"; else D.speech.model = key; if (V.tab === "Songs") D.song.model = key; touched(); } else V.tab = { speech: "Speech", sound: "Sounds" }[key]; saveView(); draw(); } }, el("strong", {}, x.label), el("span", {}, key === "online" ? (x.installed ? "Your Noiz key is added. Uses the internet" : "Optional, paid. Needs a Noiz key") : x.installed ? "Installed, works offline" : S.setup.installing === key ? "Installing" : `Not installed. About ${x.gb} GB`))))), { className: "pill push" });
-  $("bar").replaceChildren(...[V.tab === "Visuals" ? two("Image", "Video", V.visual === "image", i => V.visual = i ? "image" : "video") : V.tab === "Sounds" || V.tab === "Remake" ? null : two("Simple", "Advanced", V.simple, s => V.simple = s), engineNow() === "online" ? el("span", { className: "pill", title: "Noiz charges your account for each one" }, icon("note"), "Paid online") : el("span", { className: "pill", title: "It runs on your computer, so there's nothing to pay per song" }, icon("note"), "No credits"), model].filter(Boolean));
+  const model = btn([el("span", { className: "dot " + (S.now ? "busy" : e?.[engineNow()].installed ? "on" : "") }), "Engine", icon("down")], () => pop(model, el("p", {}, "Each kind has its own engine. They run on this computer."), ...Object.entries(S.setup.engines).map(([key, x]) => el("div", { className: "entry" }, el("button", { type: "button", className: "pick", onclick() { shut(); if (key === "image" || key === "video") { V.visual = key; V.tab = "Visuals"; } else if (MODELS[key]) { V.tab = "Songs"; D.song.model = key; touched(); } else { V.tab = key === "sound" ? "Sounds" : "Speech"; if (key !== "sound") { D.speech.model = key; touched(); } } saveView(); draw(); } }, el("strong", {}, x.label), el("span", {}, x.installed ? "Installed, works offline" : S.setup.installing === key ? "Installing" : `Not installed. About ${x.gb} GB`))))), { className: "pill push" });
+  $("bar").replaceChildren(...[V.tab === "Visuals" ? two("Image", "Video", V.visual === "image", i => V.visual = i ? "image" : "video") : V.tab === "Sounds" || V.tab === "Remake" ? null : two("Simple", "Advanced", V.simple, s => V.simple = s), el("span", { className: "pill", title: "It runs on your computer, so there's nothing to pay per song" }, icon("note"), "No credits"), model].filter(Boolean));
 }
-const ENGINE = { online: "Online", ace: "Fast", yue: "Composer", song: "Classic", speech: "speech", sound: "sound", image: "image", video: "video" };
+const ENGINE = { ace: "Fast", yue: "Composer", song: "Classic", speech: "Speech", voice: "Voices", sound: "sound", image: "image", video: "video" };
 let setupBox = null;
 function setupCard() {
   const k = engineNow(), s = S.setup, e = s.engines[k], here = s.installing === k, failed = s.failed === k, box = el("div", { className: "setup" });
-  if (k === "online") { box.append(el("h3", {}, "Add your Noiz key to use Online"), el("p", {}, "Noiz is a separate paid service. Get a key at developers.noiz.ai/api-keys. What you make here, including your words, songs and voice samples, is sent to noiz.ai. The key is kept on this computer."), btn("Add my key", addKey)); return box; }
   if (here) { const pre = el("pre", {}, s.log.join("\n") || "Starting"); box.append(el("h3", {}, `Installing the ${ENGINE[k]} engine`), el("p", {}, "This can take an hour or more, depending on your connection. Keep the program open. You can write while you wait."), pre); requestAnimationFrame(() => pre.scrollTop = pre.scrollHeight); }
   else box.append(el("h3", {}, failed ? "The install didn't finish" : `Install the ${ENGINE[k]} engine once, then work offline`), el("p", {}, failed ? "Try again to carry on from where it stopped. The last messages:" : `It needs about ${e.gb} GB of disk space, and is made for an NVIDIA graphics card with ${e.vram} GB of memory or more.`), ...(failed ? [el("pre", {}, s.log.join("\n"))] : []), s.installing ? el("p", {}, `Another engine is installing now (${ENGINE[s.installing]}). Start this one after it.`) : btn(failed ? "Try again" : `Install ${ENGINE[k]} engine`, async () => { if (e.terms && !await agree(e.terms)) return; act(() => api(`engine/${k}/install` + (e.terms ? "?agree=true" : ""), "POST")); }));
   return box;
-}
-async function addKey() {
-  const i = el("input", { className: "field", type: "password", autocomplete: "off", required: true, maxLength: 500, placeholder: "Noiz key", aria: { label: "Noiz key" } });
-  if (await dialog(false, el("h2", {}, "Your Noiz key"), el("p", {}, "It's checked with Noiz, then saved for your user account on this computer. Every song, remake and voice made online is charged to your Noiz account."), i, el("div", { className: "end" }, btn("Cancel", () => $("dialog").close("")), el("button", { value: "ok", className: "main" }, "Save key"))) === "ok") { await act(() => api("online", "POST", { key: i.value })); draw(); }
 }
 async function agree(terms) {
   const i = el("input", { type: "checkbox", required: true });
@@ -432,9 +409,9 @@ function draw() {
 }
 $("make").onclick = async () => {
   const k = kindNow(), d = { ...D[k] }, n = s => s === "" || s == null ? null : +s; d.seed = n(d.seed);
-  if (k === "song") { if (V.simple) for (const o of OPTIONS.song) d[o] = DEFAULTS.song[o] === "" ? (o === "seed" ? null : "") : DEFAULTS.song[o]; d.taste = d.personalize ? taste().join(", ") : ""; d.seconds = d.custom && !["yue", "online"].includes(d.model) ? d.seconds : 0; d.bpm = n(d.bpm) || 0; if (!["yue", "online"].includes(d.model)) d.score = ""; else if (d.score) { d.bpm = 0; d.key = ""; } if (d.model !== "ace") d.reference = ""; if (d.model !== "online") d.idea = ""; for (const o of ["personalize", "custom", "scored"]) delete d[o]; }
-  if (k === "remake" && !d.source) return note("Choose a song to remake first.", true); if (k === "remake") d.model = engineNow();
-  if (k === "speech") { if (V.simple) Object.assign(d, { tone: "", gender: "", variety: "normal", versions: 1, seed: null }), d.background = false; if (!d.background) d.music = ""; else if (!d.music) return note("Choose a song for the background, or turn background music off.", true); delete d.background; d.sample_from = n(d.sample_from) || 0; if (d.model === "online" && !d.voice) return note("Choose a voice first.", true); }
+  if (k === "song") { if (V.simple) for (const o of OPTIONS.song) d[o] = DEFAULTS.song[o] === "" ? (o === "seed" ? null : "") : DEFAULTS.song[o]; d.taste = d.personalize ? taste().join(", ") : ""; d.seconds = d.custom && d.model !== "yue" ? d.seconds : 0; d.bpm = n(d.bpm) || 0; if (d.model !== "yue") d.score = ""; else if (d.score) { d.bpm = 0; d.key = ""; } if (d.model !== "ace") d.reference = ""; for (const o of ["personalize", "custom", "idea", "scored"]) delete d[o]; }
+  if (k === "remake" && !d.source) return note("Choose a song to remake first.", true);
+  if (k === "speech") { if (V.simple) Object.assign(d, { music: "", variety: "normal", versions: 1, seed: null }); else if (!d.background) d.music = ""; else if (!d.music) return note("Choose a song for the background, or turn background music off.", true); delete d.background; d.sample_from = n(d.sample_from) || 0; }
   if (k === "sound") d.bpm = n(d.bpm) || 0; if (k === "video") d.music_from = n(d.music_from) || 0;
   $("make").disabled = true; try { await api("create/" + k, "POST", d); note("Added to your library. You can keep working while it's made."); await poll(); } catch (e) { note(e.message, true); } drawSetup(); $("make").disabled = !S.setup?.engines[engineOf(kindNow())].installed;
 };
@@ -459,7 +436,7 @@ function drawProgress() {
 }
 function sounding(s, t) {
   const c = el("canvas", { onclick: e => play(s, t, e.offsetX / c.clientWidth) }), f = t.finish || {}, can = ["song", "audio"].includes(s.kind), from = s.settings.source && sourceOf(s.settings.source); c._p = t.peaks;
-  const tools = el("div", { className: "tools" }, link("WAV", dl(s, t, "wav")), S.ffmpeg && link("MP3", dl(s, t, "mp3")), f.master && link("Master", dl(s, t, "master")), f.zip && link(f.split ? "Stems and MIDI" : "Finished track", dl(s, t, "zip")), t.voice && btn("Use this voice", () => useVoice(s, t)), t.score && link("Score MIDI", dl(s, t, "mid")), t.score && btn("Edit score", () => editScore(s, t)), s.kind !== "speech" && btn("Remake", () => goRemake(s, t)), from && btn("Compare", () => compare(s, t, from), { title: `Switch between this and "${from.title}" at the same spot` }), can && !busyNow(f) && btn(f.status === "done" ? "Finish again" : "Finish", () => finish(s, t)), s.kind === "song" && btn("Cover art", () => { Object.assign(D.image, { prompt: `Album cover for "${s.title}": ${s.settings.styles || s.about}`, aspect: "1:1", title: s.title + " cover", workspace: s.workspace }); goVisual("image"); }), can && btn("Video", () => { D.video.music = `${s.id}/${t.n}`; goVisual("video"); }));
+  const tools = el("div", { className: "tools" }, link("WAV", dl(s, t, "wav")), S.ffmpeg && link("MP3", dl(s, t, "mp3")), f.master && link("Master", dl(s, t, "master")), f.zip && link(f.split ? "Stems and MIDI" : "Finished track", dl(s, t, "zip")), s.engine === "speech" && btn("Use this voice", () => useVoice(s, t)), s.settings.voice && btn("Speak with it", () => useVoice(s, t)), t.score && link("Score MIDI", dl(s, t, "mid")), t.score && btn("Edit score", () => editScore(s, t)), s.kind !== "speech" && btn("Remake", () => goRemake(s, t)), from && btn("Compare", () => compare(s, t, from), { title: `Switch between this and "${from.title}" at the same spot` }), can && !busyNow(f) && btn(f.status === "done" ? "Finish again" : "Finish", () => finish(s, t)), s.kind === "song" && btn("Cover art", () => { Object.assign(D.image, { prompt: `Album cover for "${s.title}": ${s.settings.styles || s.about}`, aspect: "1:1", title: s.title + " cover", workspace: s.workspace }); goVisual("image"); }), can && btn("Video", () => { D.video.music = `${s.id}/${t.n}`; goVisual("video"); }));
   const r = el("div", { className: "take" }, btn(icon("play"), () => same(s, t) ? toggle() : play(s, t), { className: "pp", aria: { label: `Play ${s.title}, version ${t.n}` } }), c, el("span", { className: "len" }, clock(t.seconds)), tools); r._s = s; r._t = t; c._r = r;
   if (busyNow(f)) { const p = progress(s, t); p.classList.add("wide"); r.append(p); } if (f.status === "failed") r.append(el("p", { className: "msg wide" }, "Finishing failed: " + f.message)); return r;
 }
@@ -467,18 +444,17 @@ const goVisual = k => { V.tab = "Visuals"; V.visual = k; saveView(); touched(); 
 function compare(s, t, x) { const at = cur ? audio.currentTime : 0; if (same(s, t)) play(x.i, x.t, Math.min(1, at / x.t.seconds)); else play(s, t, same(x.i, x.t) ? Math.min(1, at / t.seconds) : 0); }
 async function editScore(s, t) {
   if (!await ask("Open this score?", `The Songs page will be filled with everything used for "${s.title}". Change the score, the words or the style, then create it again.`, "Open")) return;
-  act(async () => { const { text } = await api(`items/${s.id}/takes/${t.n}/score`); reuse(s); Object.assign(D.song, { model: D.song.model === "online" ? "online" : "yue", score: text, scored: text, composing: D.song.composing === "off" ? "full" : D.song.composing }); V.closed.score = false; touched(); draw(); $("score").scrollIntoView({ block: "center" }); });
+  act(async () => { const { text } = await api(`items/${s.id}/takes/${t.n}/score`); reuse(s); Object.assign(D.song, { model: "yue", score: text, scored: text, composing: D.song.composing === "off" ? "full" : D.song.composing }); V.closed.score = false; touched(); draw(); $("score").scrollIntoView({ block: "center" }); });
 }
 const seeing = (s, t) => s.kind === "video" ? el("div", {}, el("video", { src: url(s, t), controls: true, loop: true, preload: "metadata" }), el("div", { className: "tools" }, link("MP4", dl(s, t, "mp4")))) : el("div", {}, el("img", { src: url(s, t), alt: s.title, loading: "lazy" }), el("div", { className: "tools" }, link("PNG", dl(s, t, "png")), btn("Animate", () => { D.video.start = `${s.id}/${t.n}`; V.tab = "Visuals"; V.visual = "video"; saveView(); touched(); draw(); $("prompt").focus(); })));
 function reuse(s) {                                    // put everything that made it back on the page
-  if (s.settings.description) { Object.assign(D.speech, { model: "online", sample: "", wanted: s.settings.description }); V.tab = "Speech"; saveView(); touched(); return draw(); }
   const k = s.settings.mode ? "remake" : s.kind, d = structuredClone(DEFAULTS[k]); for (const o in s.settings) if (o in d) d[o] = s.settings[o];
-  if (k === "song") { d.model = s.settings.model || "song"; d.custom = !!s.settings.seconds; d.seconds = s.settings.seconds || 180; d.scored = d.score; } if (k === "speech") { d.background = !!d.music; d.allowed = false; if (!d.sample_from) d.sample_from = ""; }
+  if (k === "song") { d.model = s.settings.model || "song"; d.custom = !!s.settings.seconds; d.seconds = s.settings.seconds || 180; d.scored = d.score; } if (k === "speech") { d.background = !!d.music; d.allowed = false; d.model = s.settings.model || "speech"; if (!d.sample_from) d.sample_from = ""; }
   if (!d.bpm && "bpm" in d) d.bpm = ""; if ("music_from" in d && !d.music_from) d.music_from = ""; d.title = s.title; d.workspace = s.workspace; D[k] = d;
   V.tab = { song: "Songs", remake: "Remake", speech: "Speech", sound: "Sounds" }[k] || "Visuals"; if (V.tab === "Visuals") V.visual = k; V.simple = false; saveView(); touched(); draw(); $("panel").scrollTop = 0;
 }
 function item(s) {
-  const h = el("h3", {}, s.title), a = el("article", {}, el("div", { className: "row" }, h, ic("star", "Favorite", () => act(() => api("items/" + s.id, "PATCH", { starred: !s.starred })), { className: "ic star", aria: { label: "Favorite", pressed: s.starred } })), el("p", { className: "sub" }, [KINDS[s.kind].replace(/s$/, ""), s.workspace, s.about, s.cost && `${s.cost.toLocaleString()} credits`].filter(Boolean).join(" · ")));
+  const h = el("h3", {}, s.title), a = el("article", {}, el("div", { className: "row" }, h, ic("star", "Favorite", () => act(() => api("items/" + s.id, "PATCH", { starred: !s.starred })), { className: "ic star", aria: { label: "Favorite", pressed: s.starred } })), el("p", { className: "sub" }, [KINDS[s.kind].replace(/s$/, ""), s.workspace, s.about].filter(Boolean).join(" · ")));
   if (busyNow(s)) a.append(progress(s)); if (s.message) a.append(el("p", { className: "msg" }, s.message));
   if (["image", "video"].includes(s.kind)) a.append(el("div", { className: "pics" }, s.takes.map(t => seeing(s, t)))); else a.append(...s.takes.map(t => sounding(s, t)));
   const again = () => reuse(s), page = s.settings.mode ? "remake" : s.kind;
@@ -524,7 +500,7 @@ async function finish(s, t) {
   if (await dialog(false, el("h2", {}, `Finish "${s.title}"`), el("p", {}, "It's cleaned up first, then:"), split, midi, master, opt("Cleanup strength", "", r, v), ends("Finish it")) === "ok") act(() => api(`items/${s.id}/takes/${t.n}/finish`, "POST", { split: on(split), midi: on(midi), master: on(master), strength: +r.value }));
 }
 let gone = false;
-$("menu").append(icon("dots")); $("menu").onclick = e => pop(e.currentTarget, action("info", "About", () => { const pre = el("pre"); const d = el("details", {}, el("summary", {}, "Open source licenses"), pre); d.ontoggle = async () => { if (!pre.textContent) pre.textContent = (await api("licenses")).text; }; dialog(false, el("h2", {}, "Hyphenated Music Studio"), el("p", {}, `Version ${S.version}. Runs on this computer only.`), el("p", {}, "Everything is saved in ", el("code", {}, S.folder)), d, ends("Close", "")); }), action("pause", "Quit", async () => {
+$("menu").append(icon("dots")); $("menu").onclick = e => pop(e.currentTarget, action("info", "About", () => { const pre = el("pre"); const d = el("details", {}, el("summary", {}, "Open source licenses"), pre); d.ontoggle = async () => { if (!pre.textContent) pre.textContent = (await api("licenses")).text; }; dialog(false, el("h2", {}, "Hyphenated Music Studio"), el("p", {}, `Version ${S.version}. ${S.hosted ? "Runs on your own server." : "Runs on this computer only."}`), el("p", {}, "Everything is saved in ", el("code", {}, S.folder)), d, ends("Close", "")); }), S.hosted ? action("pause", "Sign out", async () => { gone = true; unload(); await api("logout", "POST").catch(() => {}); location.replace("/login"); }) : action("pause", "Quit", async () => {
   if (!await ask("Quit Hyphenated Music Studio?", S.now || S.setup?.installing ? "Work in progress will stop. Finished work is safe." : "Everything is saved. Open it again from the desktop icon.", "Quit")) return;
   gone = true; unload(); await api("quit", "POST").catch(() => {}); window.close(); document.querySelector("main").replaceChildren(el("p", { className: "empty" }, "The program has closed. You can close this window."));
 }));
