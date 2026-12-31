@@ -98,14 +98,20 @@ jobs:
           $from = "$env:RUNNER_TEMP\Downloads\Hyphenated-Audio-main (2)\Hyphenated-Audio-main"
           $env:HYPHENATED_SONGS = "$env:RUNNER_TEMP\songs"
           foreach ($time in "first install", "update") {
-            $run = Start-Process cmd -PassThru -WorkingDirectory $from -ArgumentList '/s /c ""INSTALL HYPHENATED MUSIC STUDIO.bat" < nul > "%RUNNER_TEMP%\install.log" 2>&1"'
+            # its own log each time: the program that was opened keeps the first one in use
+            $env:LOG = "$env:RUNNER_TEMP\$time.log"
+            $run = Start-Process cmd -PassThru -WorkingDirectory $from -ArgumentList '/s /c ""INSTALL HYPHENATED MUSIC STUDIO.bat" < nul > "%LOG%" 2>&1"'
             $s = $null
             foreach ($i in 1..120) {
               Start-Sleep 5
               try { $s = Invoke-RestMethod http://127.0.0.1:7870/api/state -TimeoutSec 4; break } catch {}
             }
-            Get-Content "$env:RUNNER_TEMP\install.log" -Tail 25
+            Write-Host "--- $time"; Get-Content $env:LOG -Tail 25
             if ($s.name -ne "Hyphenated Music Studio") { throw "the studio didn't open after the $time" }
+            if (-not (Select-String -Path $env:LOG -Pattern "Installed. Hyphenated" -Quiet)) { throw "the $time didn't finish" }
+            $env:LOG = "$env:RUNNER_TEMP\$time while open.log"
+            Start-Process cmd -Wait -WorkingDirectory $from -ArgumentList '/s /c ""INSTALL HYPHENATED MUSIC STUDIO.bat" < nul > "%LOG%" 2>&1"'
+            if (-not (Select-String -Path $env:LOG -Pattern "Studio is open" -Quiet)) { Get-Content $env:LOG; throw "it installed over the open program" }
             Invoke-RestMethod http://127.0.0.1:7870/api/quit -Method Post | Out-Null
             Start-Sleep 8
           }
