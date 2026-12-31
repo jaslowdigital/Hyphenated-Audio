@@ -973,3 +973,90 @@ def test_fast_engine_plays_a_part_again():
     p = runner("ace").params_for(dict(task="extract", model="acestep-v15-base", caption="", lyrics="", instrumental=False, source="a.wav"),
                                  dict(seed=1, track="strings"))
     assert p["instruction"] == "Extract the STRINGS track from the audio:" and p["src_audio"] == "a.wav" and not p["thinking"]
+
+
+# ---- how long an install still takes
+
+def test_every_model_has_a_known_size():
+    from stemforge.musicstudio.progress import MODEL_BYTES
+    assert {v[1] for e in engine.ENGINES.values() for v in e.models.values()} == set(MODEL_BYTES)
+
+
+def test_progress_measures_the_files(tmp_path, monkeypatch):
+    from stemforge.musicstudio import progress
+    monkeypatch.setattr(engine, "ENGINES_ROOT", tmp_path / "engines")
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "uv"))
+    now = [1000.0]
+    monkeypatch.setattr(progress, "time", type("T", (), dict(time=staticmethod(lambda: now[0]))))
+    monkeypatch.setattr(progress, "size", lambda p, since=0, skip=(), real=progress.size: real(p, 0, skip))
+    e = engine.ENGINES["ace"]
+    p = progress.Progress(e, [["software", 100_000_000], *[[v[0], 50_000_000] for v in e.models.values()]])
+    p.look()
+    assert p.left == 250_000_000 and not p.rate
+    p.line("==> studio-ace")
+    p.line("Downloading torch (200.0MB)")                                          # bigger than expected
+    assert p.total == 350_000_000
+
+    def write(f, n):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with open(f, "wb") as h:
+            h.truncate(n)
+        now[0] += 10
+        p.look()
+    write(tmp_path / "uv/.tmpA/torch.so", 0)
+    write(tmp_path / "uv/.tmpA/torch.so", 100_000_000)                             # unpacked, so 60 MB of download
+    assert round(p.total - p.left) == 60_000_000 and 2e6 < p.rate < 6e6
+    rate = p.rate
+    p.line(f"==> downloading {e.models['.'][0]}")
+    assert round(p.total - p.left) == 200_000_000
+    write(e.model_dir / "acestep-v15-sft/old.bin", 40_000_000)                     # another model's, from an earlier try
+    assert round(p.total - p.left) == 200_000_000
+    write(e.model_dir / ".cache/huggingface/download/a.incomplete", 30_000_000)
+    assert round(p.total - p.left) == 230_000_000 and p.rate > 0
+    p.line(f"==> downloading {e.models['acestep-v15-sft'][0]}")
+    p.look()
+    assert round(p.total - p.left) == 290_000_000 and p.rate < 10 * rate           # what was there wasn't fetched just now
+
+
+def test_engines_install_one_after_another(client, tmp_path, monkeypatch):
+    here, ran = {"voice"}, []
+    monkeypatch.setattr(engine, "installed", lambda k: k in here)
+    monkeypatch.setattr(engine, "outdated", lambda k: False)
+    go = tmp_path / "go"
+    real = engine._spawn
+
+    def spawn(cmd, **kw):
+        key = str(cmd[-1])[7:]
+        ran.append(key)
+        proc = real([sys.executable, "-c", f"import os,time\nprint('==> studio-{key}')\nwhile not os.path.exists({str(go / key)!r}): time.sleep(.02)"])
+        return proc
+    monkeypatch.setattr(engine, "_spawn", spawn)
+    go.mkdir()
+    setup = lambda: client.get("/api/state").json()["setup"]
+
+    def until(ok):
+        end = time.time() + 10
+        while not ok(setup()):
+            assert time.time() < end, setup()
+            time.sleep(0.03)
+        return setup()
+    alone = setup()["engines"]["song"]["left"]
+    for k in ("ace", "song", "sound", "image"):
+        assert client.post(f"/api/engine/{k}/install").status_code == 200
+    s = setup()
+    assert s["installing"] == "ace" and s["waiting"] == ["song", "sound", "image"] and ran == ["ace"]
+    assert s["engines"]["ace"]["status"] == "installing" and s["engines"]["ace"]["total"] > 19e9
+    assert s["engines"]["song"]["left"] < alone                                    # shares what Fast already brings
+    assert client.delete("/api/engine/image/install").status_code == 200 and client.delete("/api/engine/ace/install").status_code == 404
+    here.add("ace")
+    (go / "ace").touch()
+    s = until(lambda s: s["installing"] == "song")
+    assert s["engines"]["ace"]["status"] == "installed" and s["engines"]["ace"]["end"] and not s["failed"]
+    (go / "song").touch()                                                          # this one ends without being installed
+    s = until(lambda s: s["installing"] == "sound")
+    assert list(s["failed"]) == ["song"] and s["engines"]["song"]["status"] == "failed"
+    client.post("/api/engine/song/install")
+    assert setup()["waiting"] == ["song"] and not setup()["failed"]
+    here.update(("sound", "song"))
+    (go / "sound").touch()
+    assert until(lambda s: not s["installing"])["engines"]["song"]["status"] == "installed" and ran == ["ace", "song", "sound", "song"]

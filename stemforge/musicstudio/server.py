@@ -819,11 +819,18 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             raise HTTPException(404, "Unknown engine.")
         if engine.ENGINES[key].terms and not agree:
             raise HTTPException(409, "Read and accept this model's terms first.")
-        if installer.running:
-            raise HTTPException(409, "Another engine is being installed. Start this one when it's done.")
-        if engine.outdated(key) and (worker.now or not worker.jobs.empty()):
-            raise HTTPException(409, "Something is being made. Update when it's done.")
+        if engine.outdated(key):                       # an update replaces files that are in use
+            if installer.running:
+                raise HTTPException(409, "Another engine is being installed. Update this one when it's done.")
+            if worker.now or not worker.jobs.empty():
+                raise HTTPException(409, "Something is being made. Update when it's done.")
         installer.start(key)
+        return installer.state()
+
+    @app.delete("/api/engine/{key}/install")
+    def install_later(key: str):
+        if not installer.drop(key):
+            raise HTTPException(404, "That engine isn't waiting.")
         return installer.state()
 
     @app.get("/login")

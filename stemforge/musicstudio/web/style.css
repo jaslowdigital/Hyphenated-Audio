@@ -94,6 +94,10 @@ span.pill:hover{background:none}
 .setup h3{font-size:22px;line-height:1.15;font-weight:800;font-stretch:108%}
 .setup button{background:var(--pen);color:#fff;font-weight:700;justify-self:start;min-height:46px;border-radius:23px;padding:4px 22px}
 .setup pre{margin:0;max-height:130px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:rgb(255 255 255/.32);padding:10px;border-radius:8px}
+.setup details{font-size:14px}.setup summary{cursor:pointer;font-weight:650;min-height:32px;padding:5px 0}.setup .sum{font-weight:650;font-variant-numeric:tabular-nums}
+.chart{background:rgb(255 255 255/.3);border-radius:12px;padding:12px;display:grid;gap:8px}.axis{display:flex;justify-content:space-between;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}.plans{display:grid;gap:12px}
+.plan .row{min-height:32px;gap:8px;flex-wrap:nowrap}.plan strong{font-size:15px}.plan .left{flex:1;font-size:13px;line-height:1.3;font-variant-numeric:tabular-nums}.plan button{min-height:32px;padding:2px 12px;font-size:13px;white-space:nowrap;border-radius:16px}
+.lane2{height:18px;border-radius:5px;background:rgb(26 17 16/.1);position:relative;margin-top:4px;overflow:hidden}.bar{position:absolute;inset:0 auto 0 0;border-radius:5px;overflow:hidden;background:rgb(26 17 16/.28)}.bar i{display:block;height:100%;background:var(--pen)}.bar.none,.bar.failed,.bar.update{background:none;border:1.5px dashed rgb(26 17 16/.55)}
 .setup :focus-visible{outline-color:var(--pen)}
 
 #library{overflow-y:auto;padding:18px 28px;scrollbar-width:thin;scrollbar-color:#55555c transparent}

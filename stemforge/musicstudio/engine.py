@@ -14,9 +14,12 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from .progress import Progress, plan
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINES_ROOT = Path(os.environ.get("HYPHENATED_ENGINES", ROOT / "engines"))
@@ -333,44 +336,112 @@ def follow(cmd: list, on_event, cancelled: threading.Event) -> dict:
 
 
 class Installer:
-    """Runs the installer for one engine at a time and keeps its latest output for the interface."""
+    """Installs the engines you picked, one after another, and knows how far it is."""
 
     def __init__(self):
         self.proc: subprocess.Popen | None = None
         self.key = ""
+        self.waiting: list[str] = []
+        self.failed: dict[str, list[str]] = {}         # engine -> the last messages
+        self.times: dict[str, list[float]] = {}        # engine -> start, end
         self.log: deque[str] = deque(maxlen=200)
-        self.failed = ""
-        self.lock = threading.Lock()
+        self.progress: Progress | None = None
+        self.rate = 0.0
+        self.lock = threading.RLock()
 
     @property
     def running(self) -> bool:
-        return self.proc is not None and self.proc.poll() is None
+        return bool(self.key)
 
     def start(self, key: str) -> bool:
+        """Now, or after the ones that were picked before it."""
         with self.lock:
-            if self.running or (installed(key) and not outdated(key)):
+            if key == self.key or key in self.waiting or (installed(key) and not outdated(key)):
                 return False
-            release()                              # its files can't be replaced while they're in use
-            updating = installed(key)
-            self.log.clear()
-            self.failed, self.key = "", key
-            # songs also get stem splitting, which "Finish" uses
-            first = ["torch", "separation", "splitmodel"] if key in ("ace", "yue", "song") and not updating else []
-            agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
-            self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
-                                f"studio-{key}"], cwd=ROOT)
-            threading.Thread(target=self._read, args=(self.proc, key), daemon=True).start()
+            self.failed.pop(key, None)
+            self.waiting.append(key)
+            if not self.key:
+                self._next()
             return True
 
-    def _read(self, proc, key):
+    def drop(self, key: str) -> bool:
+        """Takes one out of the line. The one that's installing carries on."""
+        with self.lock:
+            if key in self.waiting:
+                self.waiting.remove(key)
+                return True
+            return False
+
+    @staticmethod
+    def _splitting(key: str) -> bool:
+        return key in ("ace", "yue", "song") and not installed(key)       # songs also get stem splitting, which "Finish" uses
+
+    def _next(self) -> None:
+        self.key = ""
+        while self.waiting:
+            key = self.waiting.pop(0)
+            try:
+                updating = installed(key)
+                if updating:
+                    release()                          # its files can't be replaced while they're in use
+                self.log.clear()
+                first = ["torch", "separation", "splitmodel"] if self._splitting(key) else []
+                agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
+                self.progress = Progress(ENGINES[key], plan(ENGINES[key], self._splitting(key), self._there(key)), self.rate)
+                self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
+                                    f"studio-{key}"], cwd=ROOT)
+            except OSError as e:
+                self.failed[key] = [str(e)]
+                continue
+            self.key, self.times[key] = key, [time.time(), 0]
+            threading.Thread(target=self._read, args=(self.proc, key, self.progress), daemon=True).start()
+            threading.Thread(target=self._watch, args=(self.proc, self.progress), daemon=True).start()
+            return
+
+    def _watch(self, proc, progress) -> None:
+        while proc.poll() is None:
+            with self.lock:
+                progress.look()
+                self.rate = progress.rate
+            time.sleep(2)
+
+    def _read(self, proc, key, progress) -> None:
         for line in proc.stdout:
             line = line.strip()
             if line:
                 self.log.append(line[:300])
+                with self.lock:
+                    progress.line(line)
         proc.wait()
-        self.failed = "" if installed(key) and not outdated(key) else key
+        with self.lock:
+            self.times[key][1] = time.time()
+            if not installed(key) or outdated(key):
+                self.failed[key] = list(self.log)[-12:]
+                self.times.pop(key)
+            self._next()
+
+    def _there(self, key: str) -> list:
+        """The engines that are there before this one: their downloads are used again."""
+        before = [self.key, *self.waiting]
+        before = before[:before.index(key)] if key in before else before
+        return [ENGINES[k] for k in ENGINES if k != key and (k in before or installed(k))]
+
+    def _engine(self, k: str, e: Engine) -> dict:
+        have, old = installed(k), outdated(k)
+        d = dict(label=e.label, gb=e.gb, vram=e.vram, terms=e.terms, installed=have, outdated=old,
+                 status="installing" if k == self.key else "waiting" if k in self.waiting else "failed" if k in self.failed
+                 else "update" if old else "installed" if have else "none", left=0, total=0, done=0.0)
+        if k in self.times:
+            d["start"], d["end"] = self.times[k]
+        if k == self.key and self.progress:
+            p = self.progress
+            d.update(left=p.left, total=p.total, done=min(0.99, 1 - p.left / p.total) if p.total else 0.0)
+        elif not have or old:
+            split = self._splitting(k) and not any(x in ("ace", "yue", "song") for x in [self.key, *self.waiting] if x != k)
+            d["left"] = d["total"] = sum(n for _, n in plan(e, split, self._there(k)))
+        return d
 
     def state(self) -> dict:
-        return dict(installing=self.key if self.running else "", failed=self.failed, log=list(self.log)[-12:],
-                    engines={k: dict(label=e.label, gb=e.gb, vram=e.vram, terms=e.terms, installed=installed(k), outdated=outdated(k))
-                             for k, e in ENGINES.items()})
+        with self.lock:
+            return dict(installing=self.key, waiting=list(self.waiting), failed=dict(self.failed), log=list(self.log)[-12:],
+                        rate=self.rate, engines={k: self._engine(k, e) for k, e in ENGINES.items()})
