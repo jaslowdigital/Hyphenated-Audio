@@ -1071,7 +1071,8 @@ def about_file(data, tmp_path, name="x"):
     r = subprocess.run(["ffprobe", "-v", "error", "-of", "json", "-show_format", "-show_streams", str(f)], capture_output=True, encoding="utf-8")
     d = json.loads(r.stdout)
     assert not r.stderr
-    return {**d["format"].get("tags", {}), **d["streams"][0].get("tags", {})}
+    found = {**d["format"].get("tags", {}), **d["streams"][0].get("tags", {})}
+    return {"comment" if k == "comment-eng" else k: v for k, v in found.items()}       # newer FFmpeg adds the language
 
 
 def test_downloads_say_nothing_by_themselves(client, tmp_path):
@@ -1126,6 +1127,13 @@ def test_metadata_templates(client):
     assert "tags" not in new()
     client.delete(f"/api/shelf/tags/{a['id']}")
     assert client.post(f"/api/tag-templates/{a['id']}/default", json=dict(on=True)).status_code == 404
+
+
+def test_newer_ffmpeg_names_the_language_of_a_comment(monkeypatch):
+    from stemforge.musicstudio import tags
+    monkeypatch.setattr(tags.shutil, "which", lambda n: n)
+    monkeypatch.setattr(tags.subprocess, "run", lambda *a, **k: type("R", (), dict(stdout=b";FFMETADATA1\ncomment-eng=hi\nartist=A\n")))
+    assert tags.read("x") == {"Comments": "hi", "Artist Name": "A"}
 
 
 def test_a_recording_keeps_its_own_metadata(client, tmp_path):

@@ -4,6 +4,7 @@ the same plus the older INFO list."""
 
 from __future__ import annotations
 
+import re
 import shutil
 import struct
 import subprocess
@@ -141,6 +142,8 @@ def read(src: Path) -> dict:
         cut = next((i for i, c in enumerate(line) if c == "=" and line[i - 1:i] != "\\"), 0)
         if cut:
             plain = [_plain(x).replace("\x01", "\n") for x in (line[:cut], line[cut + 1:])]
+            if re.fullmatch(r"(?i)comment-[a-z]{3}", plain[0]):      # newer FFmpeg adds the language
+                plain[0] = "comment"
             out.setdefault(known.get(plain[0].lower(), plain[0][:60]), plain[1][:5000])
     try:
         return clean(out)
