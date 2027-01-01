@@ -38,7 +38,7 @@ def size(p: Path, since: float = 0, skip: tuple = ()) -> int:
         try:
             if os.path.isdir(q):
                 todo += [e.path for e in os.scandir(q) if Path(e.path) not in skip]
-            else:
+            elif not q.endswith(".incomplete"):           # left by the older downloader, and never used again
                 s = os.stat(q)
                 n += s.st_size if s.st_mtime >= since else 0
         except OSError:
@@ -91,6 +91,7 @@ class Progress:
         self.before: set[Path] = set()
         self.first = True
         self.announced = 0.0
+        self.full = False                   # this step is nearly done, and what comes in isn't counted anymore
         self.slow = 0.0                     # since when it's been too slow to be right
         need = {"software", *(v[0] for k, v in e.models.items() if k not in e.extras)}
         self.needed = [i for i, (k, _) in enumerate(steps) if k in need]
@@ -135,7 +136,9 @@ class Progress:
         if self.at >= 0:
             step, total = self.steps[self.at]
             # never all of it before the next step starts, and never back when a temporary file is cleaned up
-            n = max(self.done[self.at], min(self._measure(step), total * 0.98))
+            most = total * (0.999 if "/" in step else 0.98)        # the size of a model is known exactly
+            n = max(self.done[self.at], min(self._measure(step), most))
+            self.full = n >= most
             if not self.first:                            # what was there from an earlier try wasn't fetched just now
                 self.got += n - self.done[self.at]
             self.done[self.at], self.first = n, False
@@ -143,7 +146,7 @@ class Progress:
         while len(self.samples) > 2 and now - self.samples[1][0] > 90:
             self.samples.popleft()
         t, g = self.samples[0]
-        if now - t >= 6 and self.got - g > 2e6:           # unpacking isn't downloading, so it keeps the last speed
+        if now - t >= 6 and self.got - g > 2e6 and not self.full:           # unpacking isn't downloading, so it keeps the last speed
             self.rate = (self.got - g) / (now - t)
 
     def stuck(self, minutes: float = 6, speed: float = 300_000) -> bool:
@@ -151,7 +154,7 @@ class Progress:
         now = time.time()
         model = self.at >= 0 and "/" in self.steps[self.at][0]
         t, g = self.samples[0] if self.samples else (now, 0)
-        if not model or now - t < 60 or (self.got - g) / (now - t) > speed:
+        if not model or self.full or now - t < 60 or (self.got - g) / (now - t) > speed:
             self.slow = 0.0
         elif not self.slow:
             self.slow = now

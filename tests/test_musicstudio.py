@@ -1019,7 +1019,7 @@ def test_progress_measures_the_files(tmp_path, monkeypatch):
     assert round(p.total - p.left) == 200_000_000
     write(e.model_dir / "acestep-v15-sft/old.bin", 40_000_000)                     # another model's, from an earlier try
     assert round(p.total - p.left) == 200_000_000
-    write(e.model_dir / ".cache/huggingface/download/a.incomplete", 30_000_000)
+    write(e.model_dir / "a.safetensors.123.part", 30_000_000)
     assert round(p.total - p.left) == 230_000_000 and p.rate > 0
     p.line(f"==> downloading {e.models['acestep-v15-sft'][0]}")
     p.look()
@@ -1375,3 +1375,30 @@ def test_an_engine_whose_programs_are_gone_is_installed_again(installs, monkeypa
     monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo))
     x.studio_engine("ace", args)
     assert did[0] == "programs" and len(did) == 4
+
+
+def test_the_meter_sees_what_really_comes_in(tmp_path, monkeypatch):
+    from stemforge.musicstudio import progress
+    monkeypatch.setattr(engine, "ENGINES_ROOT", tmp_path)
+    e, now = engine.ENGINES["ace"], [1e9]
+    monkeypatch.setattr(progress, "time", type("T", (), dict(time=staticmethod(lambda: now[0]))))
+    old = e.model_dir / ".cache/huggingface/download/x.incomplete"                 # from the older downloader
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"x" * 99_000_000)
+    p = progress.Progress(e, [["ACE-Step/Ace-Step1.5", 100_000_000]])
+    p.line("==> downloading ACE-Step/Ace-Step1.5")
+    part = e.model_dir / "model.part"
+
+    def run(seconds, at):
+        stuck = False
+        for _ in range(seconds // 2):
+            now[0] += 2
+            with open(part, "ab") as f:
+                f.truncate(min(100_000_000, int(at(now[0] - 1e9))))
+            p.look()
+            stuck = stuck or p.stuck()
+        return stuck
+    run(40, lambda s: s * 1e6)
+    assert 0.35 < 1 - p.left / p.total < 0.45 and 0.9e6 < p.rate < 1.1e6
+    assert not run(1200, lambda s: s * 1e6)                                        # checking a big file isn't a slow download
+    assert p.left < 200_000 and 0.9e6 < p.rate < 1.1e6
