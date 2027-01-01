@@ -10,14 +10,10 @@ if not exist "%FROM%scripts\setup_studio.bat" goto zipped
 
 REM the same version is already there: nothing to install
 if not exist "%APP%\.studio-ready" goto new
-for %%D in (assets stemforge) do (
-  robocopy "%FROM%%%D" "%APP%\%%D" /MIR /L /XD __pycache__ /NFL /NDL /NJH /NJS /NP >nul
-  if errorlevel 1 goto new
+for %%D in (assets stemforge) do call :same "%%D" || goto new
+for %%F in (requirements.txt music_studio.py scripts\install_extras.py scripts\setup_studio.bat "Hyphenated Music Studio.bat" "Hyphenated Music Studio Online.bat") do (
+  fc /b "%FROM%%%~F" "%APP%\%%~F" >nul 2>nul || goto new
 )
-robocopy "%FROM%scripts" "%APP%\scripts" install_extras.py setup_studio.bat /L /NFL /NDL /NJH /NJS /NP >nul
-if errorlevel 1 goto new
-robocopy "%FROM%." "%APP%" requirements.txt music_studio.py "Hyphenated Music Studio.bat" "Hyphenated Music Studio Online.bat" /L /NFL /NDL /NJH /NJS /NP >nul
-if errorlevel 1 goto new
 echo.
 echo  Hyphenated Music Studio is already installed. Opening it now.
 echo  You don't need this file: use the Hyphenated Music Studio icon on your desktop.
@@ -58,6 +54,13 @@ echo.
 start "Hyphenated Music Studio" /min "%APP%\Hyphenated Music Studio.bat"
 pause
 exit /b 0
+
+:same
+robocopy "%FROM%%~1" "%APP%\%~1" /E /L /XD __pycache__ /NFL /NDL /NJH /NJS /NP >nul
+REM 2 only means the installed folder has something more
+set /a "CHANGED=%errorlevel% & 29"
+if %CHANGED%==0 exit /b 0
+exit /b 1
 
 :icons
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$a=$env:APP; $w=New-Object -ComObject WScript.Shell; $p=[Environment]::GetFolderPath('Programs'); foreach ($x in @(@([Environment]::GetFolderPath('Desktop'),'Hyphenated Music Studio',7),@($p,'Hyphenated Music Studio',7),@($p,'Hyphenated Music Studio Online',1))) { $s=$w.CreateShortcut($x[0]+'\'+$x[1]+'.lnk'); $s.TargetPath=$a+'\'+$x[1]+'.bat'; $s.WorkingDirectory=$a; $s.IconLocation=$a+'\assets\hyphenated-audio.ico,0'; $s.WindowStyle=$x[2]; $s.Save() }"
