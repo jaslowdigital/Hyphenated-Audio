@@ -109,12 +109,25 @@ jobs:
             Write-Host "--- $time"; Get-Content $env:LOG -Tail 25
             if ($s.name -ne "Hyphenated Music Studio") { throw "the studio didn't open after the $time" }
             if (-not (Select-String -Path $env:LOG -Pattern "Installed. Hyphenated" -Quiet)) { throw "the $time didn't finish" }
+            # its parts have to start from where they were installed, not only from the repository
+            $app = "$env:LOCALAPPDATA\Programs\Hyphenated Music Studio"
+            & "$app\.venv\Scripts\python.exe" "$app\scripts\install_extras.py" --help | Out-Null
+            if ($LASTEXITCODE) { throw "the engine installer doesn't start in the installed program" }
+            # opening the install file again when nothing is new
+            Remove-Item ([Environment]::GetFolderPath('Desktop') + "\Hyphenated Music Studio.lnk")
+            $env:LOG = "$env:RUNNER_TEMP\$time again.log"
+            # not -Wait, which also waits for the browser it opens
+            $run = Start-Process cmd -PassThru -WorkingDirectory $from -ArgumentList '/s /c ""INSTALL HYPHENATED MUSIC STUDIO.bat" < nul > "%LOG%" 2>&1"'
+            if (-not $run.WaitForExit(90000)) { Get-Content $env:LOG; throw "opening the install file again didn't finish" }
+            if (-not (Test-Path ([Environment]::GetFolderPath('Desktop') + "\Hyphenated Music Studio.lnk"))) { throw "the desktop icon didn't come back" }
+            if (-not (Select-String -Path $env:LOG -Pattern "already installed" -Quiet)) { Get-Content $env:LOG; foreach ($d in "assets", "stemforge") { robocopy "$from\$d" "$app\$d" /E /L /NJH /NP | Select-Object -Last 30 }; throw "it installed the same version again" }
+            # something new, which the next round installs
+            Add-Content "$from\stemforge\__init__.py" "# $time"
             $env:LOG = "$env:RUNNER_TEMP\$time while open.log"
             Start-Process cmd -Wait -WorkingDirectory $from -ArgumentList '/s /c ""INSTALL HYPHENATED MUSIC STUDIO.bat" < nul > "%LOG%" 2>&1"'
             if (-not (Select-String -Path $env:LOG -Pattern "Studio is open" -Quiet)) { Get-Content $env:LOG; throw "it installed over the open program" }
             if ($time -eq "first install") {
               # things a person has by the time they update: an engine, saved settings and styles
-              $app = "$env:LOCALAPPDATA\Programs\Hyphenated Music Studio"
               New-Item -ItemType Directory -Force "$app\engines\studio-ace\.venv\Scripts", "$app\engines\studio-ace\models" | Out-Null
               "not really python" | Set-Content "$app\engines\studio-ace\.venv\Scripts\python.exe"
               "a big download" | Set-Content "$app\engines\studio-ace\models\model.safetensors"
