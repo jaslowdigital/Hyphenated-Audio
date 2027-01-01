@@ -21,7 +21,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .progress import Progress, plan
+from .progress import Progress, fetched, plan
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINES_ROOT = Path(os.environ.get("HYPHENATED_ENGINES", ROOT / "engines"))
@@ -500,7 +500,9 @@ class Installer:
             d.update(left=p.left, total=p.total, first=0 if have else p.first_left, done=min(0.99, 1 - p.left / p.total) if p.total else 0.0)
         elif not have or old:
             split = self._splitting(k) and not any(x in ("ace", "yue", "song") for x in [self.key, *self.waiting] if x != k)
-            d["left"] = d["total"] = sum(n for _, n in plan(e, split, self._there(k)))
+            steps = plan(e, split, self._there(k))
+            d["total"] = sum(n for _, n in steps)
+            d["left"] = d["total"] - fetched(e, steps)
         return d
 
     def state(self) -> dict:

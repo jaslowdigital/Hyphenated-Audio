@@ -1402,3 +1402,16 @@ def test_the_meter_sees_what_really_comes_in(tmp_path, monkeypatch):
     assert 0.35 < 1 - p.left / p.total < 0.45 and 0.9e6 < p.rate < 1.1e6
     assert not run(1200, lambda s: s * 1e6)                                        # checking a big file isn't a slow download
     assert p.left < 200_000 and 0.9e6 < p.rate < 1.1e6
+
+
+def test_whats_there_already_isnt_shown_as_to_download(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "ENGINES_ROOT", tmp_path)
+    left = lambda: engine.Installer().state()["engines"]["ace"]["left"]
+    e, before = engine.ENGINES["ace"], left()
+    for name, n in (("a.safetensors", 4_000_000_000), ("b.safetensors.12.part", 1_000_000_000), (".cache/x.incomplete", 2_000_000_000),
+                    ("acestep-v15-sft/model.safetensors", 9_000_000_000)):                # more than there is counts as all of it
+        f = e.model_dir / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with open(f, "wb") as h:
+            h.truncate(n)
+    assert before - left() == 5_000_000_000 + 4_791_792_772

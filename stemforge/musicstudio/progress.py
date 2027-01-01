@@ -80,6 +80,14 @@ def plan(e, with_splitting: bool, others=()) -> list[list]:
     return [*out, *(m for k, m in models.items() if k not in e.extras), *split, *(m for k, m in models.items() if k in e.extras)]
 
 
+def fetched(e, steps: list[list]) -> float:
+    """What an install that was cut off already has of the models in `steps`."""
+    if e.has():
+        return 0                                          # an update: the old version's files say nothing
+    p, want = Progress(e, []), dict(map(tuple, steps))
+    return sum(min(want.get(v[0], 0), p._measure(v[0])) for v in e.models.values())
+
+
 class Progress:
     """One install. `line` hears what the installer prints, `look` is called every few seconds."""
 
