@@ -22,6 +22,10 @@ SHELVES = ("lyrics", "styles", "voices", "characters", "workspaces", "albums", "
 GROUPS = {"workspaces": "workspace", "albums": "album"}       # playlists and albums: the list, and its field in a song
 
 
+class InUse(Exception):
+    """Another program has one of its files open."""
+
+
 def default_root() -> Path:
     env = os.environ.get("HYPHENATED_SONGS")
     return Path(env) if env else Path.home() / "Music" / "Hyphenated Music Studio"
@@ -44,12 +48,45 @@ def safe_name(title: str) -> str:
     return s or "song"
 
 
+def write_json(path: Path, data, indent: int | None = 1, twice: bool = False) -> None:
+    """Never leaves a half-written file, also when the power goes out. twice: with a copy, for what can't be made again."""
+    text = json.dumps(data, indent=indent, ensure_ascii=False)
+    for p in (path, path.with_suffix(".bak")) if twice else (path,):
+        tmp = p.with_name(p.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        for left in range(20, -1, -1):
+            try:
+                os.replace(tmp, p)
+                break
+            except PermissionError:               # Windows: a virus scanner or OneDrive has it open for a moment
+                if not left:
+                    raise
+                time.sleep(0.05)
+
+
+def read_json(path: Path) -> dict:
+    """What write_json(twice=True) wrote, from the copy if the file is damaged."""
+    for p in (path, path.with_suffix(".bak")):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+        except (OSError, ValueError):
+            pass
+    return {}
+
+
 class Library:
     def __init__(self, root: Path | None = None):
         self.root = Path(root or default_root())
         self.root.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
         self.rev = int(time.time() * 1000)       # goes up with every change, so the page only reloads what's new
+        for d in self.root.glob(".deleted-*"):
+            shutil.rmtree(d, ignore_errors=True)
         for s in self.all():                      # a song that was being made when the program closed
             changed = False
             if s["status"] in ACTIVE:
@@ -87,10 +124,7 @@ class Library:
 
     def save(self, song: dict) -> None:
         with self.lock:
-            p = self.dir(song["id"]) / "song.json"
-            tmp = p.with_suffix(".tmp")
-            tmp.write_text(json.dumps(song, indent=1, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, p)                    # never leaves a half-written song.json
+            write_json(self.dir(song["id"]) / "song.json", song)
             self.rev += 1
 
     def get(self, song_id: str) -> dict:
@@ -137,19 +171,14 @@ class Library:
 
     def shelf(self) -> dict:
         with self.lock:
-            try:
-                d = json.loads((self.root / "shelf.json").read_text(encoding="utf-8"))
-            except (FileNotFoundError, ValueError):
-                d = {}
+            d = read_json(self.root / "shelf.json")
             return {k: d.get(k, []) for k in SHELVES}
 
     def change_shelf(self, change) -> dict:
         with self.lock:
             d = self.shelf()
             change(d)
-            tmp = self.root / "shelf.tmp"
-            tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.root / "shelf.json")
+            write_json(self.root / "shelf.json", d, twice=True)
             self.rev += 1
             return d
 
@@ -201,25 +230,25 @@ class Library:
 
     def settings(self) -> dict:
         """What's filled in on the page, so it's there after an update and in any browser."""
-        try:
-            d = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))
-            return d if isinstance(d, dict) else {}
-        except (OSError, ValueError):
-            return {}
+        with self.lock:
+            return read_json(self.root / "settings.json")
 
     def save_settings(self, new: dict, first: bool = False) -> None:
         with self.lock:
             old = self.settings()
             one, two = (new, old) if first else (old, new)            # the second one wins
             d = {k: {**one.get(k, {}), **two.get(k, {})} for k in ("drafts", "view")}
-            tmp = self.root / "settings.tmp"
-            tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, self.root / "settings.json")
+            write_json(self.root / "settings.json", d, None, twice=True)
 
     def delete(self, song_id: str) -> None:
         with self.lock:
             d = self.dir(song_id)
             if not d.is_dir():
                 raise KeyError(song_id)
-            shutil.rmtree(d)
+            gone = self.root / f".deleted-{song_id}"
+            try:
+                os.replace(d, gone)               # all of it or nothing: Windows refuses when a file in it is open
+            except PermissionError:
+                raise InUse from None
             self.rev += 1
+            shutil.rmtree(gone, ignore_errors=True)

@@ -62,6 +62,7 @@ STEPS = ["torch", "separation", "spectttra", "forensics", "deshimmer", "models",
 sys.path.insert(0, str(ROOT))
 from stemforge.musicstudio.engine import ENGINES as STUDIO  # noqa: E402
 from stemforge.musicstudio.get_model import get_model  # noqa: E402
+from stemforge.musicstudio.tied import tie  # noqa: E402
 
 # Hyphenated Music Studio installs these from its own window
 ON_REQUEST = ["splitmodel", *(f"studio-{k}" for k in STUDIO), *(f"studio-{k}-core" for k in STUDIO)]
@@ -73,7 +74,7 @@ def say(msg: str) -> None:
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict | None = None) -> None:
     print("    $ " + " ".join(str(c) for c in cmd), flush=True)
-    subprocess.run([str(c) for c in cmd], cwd=cwd, check=True, env={**os.environ, **(env or {})})
+    subprocess.run([str(c) for c in cmd], cwd=cwd, check=True, stdin=subprocess.DEVNULL, env={**os.environ, **(env or {})})
 
 
 def pip(*args: str) -> None:
@@ -205,6 +206,10 @@ def studio_engine(key: str, args, core: bool = False) -> str:
     e.dir.mkdir(parents=True, exist_ok=True)
     from stemforge.musicstudio.engine import READY
     ready, before = e.dir / READY, e.dir / "before.json"
+    vpy = e.dir / ".venv" / ("Scripts/python.exe" if WIN else "bin/python")
+    if not vpy.is_file():                # its programs are gone; the models are checked, not downloaded again
+        ready.unlink(missing_ok=True)
+        before.unlink(missing_ok=True)
     had, wants = e.has(), e.wants()
     if had == wants:
         return "already up to date"
@@ -222,9 +227,7 @@ def studio_engine(key: str, args, core: bool = False) -> str:
     need, free = max(3e9, (e.gb + 3) * 1e9 - have), shutil.disk_usage(e.dir).free
     if free < need:
         raise RuntimeError(f"not enough disk space: about {need / 1e9:.0f} GB is needed, {free / 1e9:.0f} GB is free")
-    if had.get("packages") == wants["packages"]:
-        vpy = e.dir / ".venv" / ("Scripts/python.exe" if WIN else "bin/python")
-    else:
+    if had.get("packages") != wants["packages"]:
         vpy = _engine_env(e.dir, e.python, e.packages, args, e.torch, "cu128", no_deps=e.no_deps)
     if not e.only_extras():
         _check(vpy, e.check)
@@ -398,6 +401,7 @@ def main() -> int:
     ap.add_argument("--cpu", action="store_true", help="don't install GPU (CUDA) builds even if a card is found")
     ap.add_argument("--accept-terms", action="store_true", help="accept the terms of a model that has its own")
     args = ap.parse_args()
+    tie()
     steps = [s for s in (args.only or STEPS) if s not in args.skip]
 
     print("Hyphenated-Audio: installing the full system. This downloads several GB and can take 30-60 minutes;")

@@ -179,6 +179,11 @@ def outdated(key: str) -> bool:
     return installed(key) and ENGINES[key].has() != ENGINES[key].wants()
 
 
+def _helper(cmd: list, **kw) -> subprocess.Popen:
+    """A program of ours that ends when the studio does: see tied.py."""
+    return _spawn(cmd, stdin=subprocess.PIPE, env={"HYPHENATED_TIED": "1"}, **kw)
+
+
 def _spawn(cmd: list, **kw) -> subprocess.Popen:
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONUNBUFFERED": "1", **kw.pop("env", {})}
     return subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -328,7 +333,7 @@ def generate(key: str, request: dict, out_dir: Path, on_event, cancelled: thread
 
 def follow(cmd: list, on_event, cancelled: threading.Event) -> dict:
     """Run a helper that prints JSON lines like an engine does, until it ends. Returns its last line without a stage."""
-    proc, lines, log, last = _spawn(cmd, cwd=ROOT), queue.Queue(), deque(maxlen=60), {}
+    proc, lines, log, last = _helper(cmd, cwd=ROOT), queue.Queue(), deque(maxlen=60), {}
 
     def pump():
         for line in proc.stdout:
@@ -434,8 +439,8 @@ class Installer:
                 first = [f"studio-{key}-core", "torch", "separation", "splitmodel"] if self._splitting(key) else []
                 agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
                 self.progress = Progress(ENGINES[key], plan(ENGINES[key], self._splitting(key), self._there(key)), self.rate)
-                self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
-                                    f"studio-{key}"], cwd=ROOT, **({} if WIN else dict(start_new_session=True)))
+                self.proc = _helper([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
+                                     f"studio-{key}"], cwd=ROOT, **({} if WIN else dict(start_new_session=True)))
             except OSError as e:
                 self.failed[key] = [str(e)]
                 continue

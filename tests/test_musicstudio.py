@@ -24,8 +24,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "RUNNERS", Path(__file__).with_name("fake_engines"))
     monkeypatch.setattr(engine, "python", lambda key: Path(sys.executable))
     monkeypatch.setattr(engine, "installed", lambda key: True)
-    app = server.create_app(Library(tmp_path / "songs"))
-    return TestClient(app, base_url="http://127.0.0.1:7870")
+    lib = Library(tmp_path / "songs")
+    c = TestClient(server.create_app(lib), base_url="http://127.0.0.1:7870")
+    c.lib = lib
+    return c
 
 
 def wait(client, song_id, done, seconds=90):
@@ -679,7 +681,10 @@ def installs(tmp_path, monkeypatch):
 
     def env(d, *a, **k):
         did.append("packages")
-        return d / "python"
+        exe = d / ".venv" / ("Scripts/python.exe" if engine.WIN else "bin/python")
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.touch()
+        return exe
     monkeypatch.setattr(x, "_engine_env", env)
     monkeypatch.setattr(x, "_check", lambda *a: None)
     monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo))
@@ -701,7 +706,7 @@ def test_an_update_downloads_only_what_changed(installs, monkeypatch):
     assert installs("ace") == ["packages", *repos]
     assert installs("ace") == []                                                              # nothing changed
     exe = engine.python("ace")
-    exe.parent.mkdir(parents=True)
+    exe.parent.mkdir(parents=True, exist_ok=True)
     exe.touch()
     assert engine.installed("ace") and not engine.outdated("ace")
 
@@ -723,6 +728,9 @@ def test_engines_from_version_1_0_are_kept(installs):
     e = engine.ENGINES["ace"]
     e.dir.mkdir()
     (e.dir / engine.READY).write_text(json.dumps({k: v[1] for k, v in e.models.items()}))
+    exe = e.dir / ".venv" / ("Scripts/python.exe" if engine.WIN else "bin/python")
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.touch()
     assert installs("ace") == []
 
 
@@ -1278,3 +1286,92 @@ def test_a_stuck_download_starts_a_new_connection(client, tmp_path, monkeypatch)
             out = out or p.stuck()
         return out
     assert not minutes(5, 5_000_000) and not minutes(5, 100_000) and minutes(5, 100_000)
+
+
+def test_a_damaged_list_comes_back_from_its_copy(client):
+    client.post("/api/shelf/styles", json=dict(title="My style", text="soul"))
+    client.put("/api/settings", json=dict(drafts={"song": {"title": "Kept"}}))
+    for name in ("shelf.json", "settings.json"):
+        (client.lib.root / name).write_text('{"styles": [')                        # cut off, as by a power failure
+    client.post("/api/shelf/lyrics", json=dict(title="Words", text="la"))
+    assert client.lib.shelf()["styles"][0]["title"] == "My style"
+    assert client.get("/api/settings").json()["drafts"]["song"]["title"] == "Kept"
+
+
+def test_a_file_thats_open_for_a_moment_is_still_saved(tmp_path, monkeypatch):
+    from stemforge.musicstudio import library
+    real, tries = os.replace, []
+
+    def busy(a, b):
+        tries.append(1)
+        if len(tries) < 4:
+            raise PermissionError
+        real(a, b)
+    monkeypatch.setattr(library.os, "replace", busy)
+    library.write_json(tmp_path / "x.json", {"a": "é"})
+    assert library.read_json(tmp_path / "x.json") == {"a": "é"} and [p.name for p in tmp_path.iterdir()] == ["x.json"]
+
+
+def test_a_song_thats_open_elsewhere_isnt_half_deleted(client, monkeypatch):
+    from stemforge.musicstudio import library
+    i = client.lib.new("audio", "T", "", {}, "", "done")["id"]
+
+    def refuse(a, b):
+        raise PermissionError
+    with monkeypatch.context() as m:
+        m.setattr(library.os, "replace", refuse)
+        r = client.delete(f"/api/items/{i}")
+    assert r.status_code == 409 and "open" in r.json()["detail"] and client.lib.get(i)["title"] == "T"
+    assert client.delete(f"/api/items/{i}").status_code == 200 and not list(client.lib.root.glob(f"*{i}"))
+
+
+def test_finishing_that_cant_start_says_so(client, monkeypatch):
+    import numpy as np
+    item = client.lib.new("audio", "T", "", {}, "", "done")
+    sf.write(str(client.lib.dir(item["id"]) / "take_1.wav"), np.zeros((4800, 2)), 48000)
+    client.lib.add_take(item["id"], 1, None)
+    monkeypatch.setitem(sys.modules, "stemforge.pipeline", None)
+    client.post(f"/api/items/{item['id']}/takes/1/finish", json={})
+    end = time.time() + 10
+    while client.lib.get(item["id"])["takes"][0]["finish"]["status"] in ("queued", "working") and time.time() < end:
+        time.sleep(0.05)
+    assert client.lib.get(item["id"])["takes"][0]["finish"]["status"] == "failed"
+    assert client.delete(f"/api/items/{item['id']}").status_code == 200
+
+
+def test_odd_requests_get_an_answer(client):
+    i = client.lib.new("audio", "T", "", {}, "", "done")["id"]
+    assert client.post("/api/create/song", json=[]).status_code == 422
+    assert client.patch(f"/api/items/{i}", json=dict(title="  ")).status_code == 422
+    assert client.patch(f"/api/items/{i}", json=dict(title=" a  b ")).json()["title"] == "a b"
+
+
+def test_a_download_ends_with_the_studio(tmp_path):
+    child = "import time; from stemforge.musicstudio.tied import tie; tie(); print('on', flush=True); time.sleep(30)"
+    for tied, ends in ((True, True), (False, False)):
+        env = {k: v for k, v in os.environ.items() if k != "HYPHENATED_TIED"} | ({"HYPHENATED_TIED": "1"} if tied else {})
+        p = subprocess.Popen([sys.executable, "-c", child], cwd=engine.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        assert p.stdout.readline().strip() == b"on"
+        time.sleep(0.7)
+        assert p.poll() is None                                                    # not before
+        p.stdin.close()
+        try:
+            p.wait(5 if ends else 1)
+            assert ends
+        except subprocess.TimeoutExpired:
+            assert not ends
+        p.kill()
+        p.wait()
+
+
+def test_an_engine_whose_programs_are_gone_is_installed_again(installs, monkeypatch):
+    x, e, did = installs.x, engine.ENGINES["ace"], []
+    args = type("A", (), dict(accept_terms=True, cpu=True))
+    installs("ace")
+    for p in e.dir.glob(".venv/**/python*"):
+        p.unlink()
+    monkeypatch.setattr(x, "_engine_env", lambda *a, **k: did.append("programs") or "python")
+    monkeypatch.setattr(x, "_check", lambda *a: None)
+    monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo))
+    x.studio_engine("ace", args)
+    assert did[0] == "programs" and len(did) == 4

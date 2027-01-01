@@ -121,6 +121,8 @@ def join_midi(files: list[Path], out: Path) -> Path:
 
 
 def main():
+    from .tied import tie
+    tie()
     req = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 
     def say(**k):

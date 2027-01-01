@@ -27,7 +27,7 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 from . import NAME, VERSION, create, edits, engine, login, score, stems, tags
-from .library import ACTIVE, GROUPS, SHELVES, Library, peaks, safe_name
+from .library import ACTIVE, GROUPS, SHELVES, InUse, Library, peaks, safe_name
 
 WEB = Path(__file__).with_name("web")
 ASSETS = engine.ROOT / "assets"
@@ -126,7 +126,7 @@ def ffmpeg(*args: str) -> None:
     if not ff:
         raise RuntimeError("This needs FFmpeg, which isn't installed.")
     r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", *args[:-1],
-                        "-map_metadata", "-1", "-bitexact", args[-1]], capture_output=True, text=True)
+                        "-map_metadata", "-1", "-bitexact", args[-1]], capture_output=True, encoding="utf-8", errors="replace")
     if r.returncode:
         raise RuntimeError("FFmpeg couldn't do this: " + (r.stderr.strip().splitlines() or ["unknown error"])[-1][:200])
 
@@ -316,9 +316,6 @@ class Worker:
             put(status="failed", message=str(e))
 
     def _finish(self, song_id: str, n: int, opts: FinishRequest):
-        from ..ingest import safe_name as stem_name
-        from ..pipeline import JobOptions, run_job
-        engine.release()                                 # splitting needs the graphics card too
         d = self.lib.dir(song_id)
         song = self.lib.get(song_id)
 
@@ -326,6 +323,9 @@ class Worker:
             self.lib.update(song_id, lambda s: self.lib.take(s, n).update(finish=kw))
         put(status="working")
         try:
+            from ..ingest import safe_name as stem_name
+            from ..pipeline import JobOptions, run_job
+            engine.release()                             # splitting needs the graphics card too
             with tempfile.TemporaryDirectory(prefix="hyph_finish_") as tmp:
                 src = Path(tmp) / f"{stem_name(safe_name(song['title']))}.wav"
                 shutil.copy(d / self.lib.take(song, n)["file"], src)
@@ -386,6 +386,10 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     async def missing(_, __):
         return JSONResponse({"detail": "That isn't in your library any more."}, 404)
 
+    @app.exception_handler(InUse)
+    async def in_use(_, __):
+        return JSONResponse({"detail": "Another program has a file of this open. Close that program, or stop playing it, then try again."}, 409)
+
     @app.get("/api/state")
     def state(rev: int = 0):
         from ..separate import available_backend
@@ -400,7 +404,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             raise HTTPException(409, f"Install the {engine.ENGINES[key].label.lower()} engine first.")
 
     def problems(e: ValidationError) -> HTTPException:
-        return HTTPException(422, " ".join(f"{x['loc'][0]}: {x['msg'].removeprefix('Value error, ')}." for x in e.errors()))
+        return HTTPException(422, " ".join(f"{x['loc'][0] if x['loc'] else 'Page'}: {x['msg'].removeprefix('Value error, ')}." for x in e.errors()))
 
     def voice_source(ref: str, allowed: bool) -> str:
         """The recording to take a voice from. Voices made from a description aren't anyone's, and saved ones were asked about."""
@@ -586,6 +590,10 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     @app.patch("/api/items/{song_id}")
     def edit(song_id: str, e: Edit):
         new = e.model_dump(exclude_none=True)
+        if "title" in new and not (title := " ".join(new["title"].split())):
+            raise HTTPException(422, "Give it a name.")
+        elif "title" in new:
+            new["title"] = title
         if new.get("workspace") and not lib.has_playlist(new["workspace"]):
             raise HTTPException(404, "That playlist isn't there anymore.")
         if new.get("trashed"):

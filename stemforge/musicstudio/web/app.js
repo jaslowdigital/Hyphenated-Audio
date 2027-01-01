@@ -29,10 +29,12 @@ async function api(path, method = "GET", body, raw) {
 const store = { get(k, d) { try { return JSON.parse(localStorage[k]) ?? d; } catch { return d; } }, set(k, v) { try { localStorage[k] = JSON.stringify(v); } catch {} } };
 
 /* ---------------------------------------------------------------- dialogs and pop-ups */
+let answer = null;
 function dialog(big, ...kids) {
-  const d = $("dialog"); if (d.open) d.close(); d.className = big ? "big" : ""; $("dialog-form").replaceChildren(...kids); d.returnValue = ""; d.showModal();
-  return new Promise(res => d.addEventListener("close", () => res(d.returnValue), { once: true }));
+  const d = $("dialog"); if (d.open) { d.close(); answer?.(""); } d.className = big ? "big" : ""; $("dialog-form").replaceChildren(...kids); d.returnValue = ""; d.showModal();
+  return new Promise(res => answer = res);
 }
+$("dialog").addEventListener("close", e => { if (!e.target.open) { answer?.(e.target.returnValue); answer = null; } });       // still open: that was the one before it
 const ends = (ok, cancel = "Cancel") => el("div", { className: "end" }, cancel && el("button", { value: "", formNoValidate: true }, cancel), el("button", { value: "ok", className: "main" }, ok));
 const ask = async (title, text, ok, cancel) => await dialog(false, el("h2", {}, title), el("p", {}, text), ends(ok, cancel)) === "ok";
 const tell = (title, text) => ask(title, text, "OK", "");
@@ -94,7 +96,7 @@ const kindNow = () => ({ Songs: "song", Remake: "remake", Speech: "speech", Soun
 const engineOf = k => k === "song" ? D.song.model : k === "remake" ? "ace" : k === "speech" ? D.speech.model : k, engineNow = () => engineOf(kindNow());
 const saveView = () => { store.set("view", V); saveSoon(); };
 let settingsTimer, loaded = false, savedAs = {}; const parts = () => Object.fromEntries([...Object.entries(D).map(([k, v]) => ["drafts." + k, JSON.stringify(v)]), ...Object.entries(V).map(([k, v]) => ["view." + k, JSON.stringify(v)])]);
-const saveNow = first => { clearTimeout(settingsTimer); settingsTimer = 0; const now = parts(), out = { drafts: {}, view: {}, first: first === true }; let any = false; for (const k in now) if (now[k] && now[k] !== savedAs[k]) { const [a, b] = k.split("."); out[a][b] = JSON.parse(now[k]); any = true; } if (!any) return; savedAs = now; fetch("/api/settings", { method: "PUT", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify(out) }).then(r => { if (!r.ok) savedAs = {}; }).catch(() => { savedAs = {}; }); };
+const saveNow = first => { clearTimeout(settingsTimer); settingsTimer = 0; const now = parts(), out = { drafts: {}, view: {}, first: first === true }; let any = false; for (const k in now) if (now[k] && now[k] !== savedAs[k]) { const [a, b] = k.split("."); out[a][b] = JSON.parse(now[k]); any = true; } if (!any) return; savedAs = now; const body = JSON.stringify(out); fetch("/api/settings", { method: "PUT", keepalive: body.length < 20000, headers: { "Content-Type": "application/json" }, body }).then(r => { if (!r.ok) savedAs = {}; }).catch(() => { savedAs = {}; }); };
 const saveSoon = () => { if (!loaded) return; clearTimeout(settingsTimer); settingsTimer = setTimeout(saveNow, 700); }; addEventListener("pagehide", () => { if (settingsTimer) saveNow(); });
 async function loadSettings() { const s = await api("settings"); if (s.drafts) for (const k in DEFAULTS) Object.assign(D[k], s.drafts[k]); if (s.view) Object.assign(V, s.view); loaded = true; if (s.drafts) savedAs = parts(); else saveNow(true); }
 let saveTimer; const touched = () => { clearTimeout(saveTimer); saveTimer = setTimeout(() => store.set("drafts", D), 250); saveSoon(); refresh(); };
@@ -213,7 +215,6 @@ const PAGES = {
       ending()];
   },
   sound() {
-    const d = D.sound;
     return [card("sound", "Sound", [clearBtn("sound", "sound")], text("sound", "sound", "Describe the sound: a vinyl crackle, a deep 808 hit, rain on a tin roof", 5, 800)),
       card("sound-more", "Advanced options", [reset()], el("div", { className: "opts" },
         opt("Type", "One-shot is a single hit, trimmed to start right away. Loop repeats without a gap.", seg("type", [["one-shot", "One-shot"], ["loop", "Loop"]], true)),
@@ -387,7 +388,7 @@ async function record() {
 let S = { items: [], shelf: { lyrics: [], styles: [], voices: [], characters: [], workspaces: [], albums: [] }, keys: [], setup: null };
 const note = (t, bad) => { $("note").textContent = t; $("note").className = bad ? "bad" : ""; };
 function drawBar() {
-  const k = kindNow(), e = S.setup?.engines, two = (a, b, on, fn) => el("div", { className: "seg", aria: { role: "group" } }, [a, b].map((t, i) => btn(t, () => { fn(!i); saveView(); draw(); }, { aria: { pressed: on === !i } })));
+  const e = S.setup?.engines, two = (a, b, on, fn) => el("div", { className: "seg", aria: { role: "group" } }, [a, b].map((t, i) => btn(t, () => { fn(!i); saveView(); draw(); }, { aria: { pressed: on === !i } })));
   const model = btn([el("span", { className: "dot " + (S.now ? "busy" : e?.[engineNow()].installed ? "on" : "") }), "Engine", icon("down")], () => pop(model, el("p", {}, "Each kind has its own engine. They run on this computer."), ...Object.entries(S.setup.engines).map(([key, x]) => el("div", { className: "entry" }, el("button", { type: "button", className: "pick", onclick() { shut(); if (key === "image" || key === "video") { V.visual = key; V.tab = "Visuals"; } else if (MODELS[key]) { V.tab = "Songs"; D.song.model = key; touched(); } else { V.tab = key === "sound" ? "Sounds" : "Speech"; if (key !== "sound") { D.speech.model = key; touched(); } } saveView(); draw(); } }, el("strong", {}, x.label), el("span", {}, x.installed ? "Installed, works offline" : x.status === "installing" ? `Installing, ${Math.round(x.done * 100)}%` : x.status === "waiting" ? "Next in line" : `Not installed. About ${x.gb} GB`))))), { className: "pill push" });
   $("bar").replaceChildren(...[V.tab === "Visuals" ? two("Image", "Video", V.visual === "image", i => V.visual = i ? "image" : "video") : V.tab === "Sounds" || V.tab === "Remake" ? null : two("Simple", "Advanced", V.simple, s => V.simple = s), el("span", { className: "pill", title: "It runs on your computer, so there's nothing to pay per song" }, icon("note"), "No credits"), model].filter(Boolean));
 }
@@ -443,7 +444,7 @@ function draw() {
 }
 $("make").onclick = async () => {
   const k = kindNow(), d = { ...D[k] }, n = s => s === "" || s == null ? null : +s; d.seed = n(d.seed);
-  if (k === "song") { if (V.simple) for (const o of OPTIONS.song) d[o] = DEFAULTS.song[o] === "" ? (o === "seed" ? null : "") : DEFAULTS.song[o]; d.taste = d.personalize ? taste().join(", ") : ""; d.seconds = d.custom && d.model !== "yue" ? d.seconds : 0; d.bpm = n(d.bpm) || 0; if (d.model !== "yue") d.score = ""; else if (d.score) { d.bpm = 0; d.key = ""; } if (d.model !== "ace") d.reference = ""; for (const o of ["personalize", "custom", "idea", "scored"]) delete d[o]; }
+  if (k === "song") { if (V.simple) for (const o of OPTIONS.song) d[o] = DEFAULTS.song[o] === "" ? (o === "seed" ? null : "") : DEFAULTS.song[o]; d.taste = d.personalize ? taste().join(", ").slice(0, 300) : ""; d.seconds = d.custom && d.model !== "yue" ? d.seconds : 0; d.bpm = n(d.bpm) || 0; if (d.model !== "yue") d.score = ""; else if (d.score) { d.bpm = 0; d.key = ""; } if (d.model !== "ace") d.reference = ""; for (const o of ["personalize", "custom", "idea", "scored"]) delete d[o]; }
   if (k === "remake" && !d.source) return note("Choose a song to remake first.", true);
   if (k === "speech") { if (V.simple) Object.assign(d, { music: "", variety: "normal", versions: 1, seed: null }); else if (!d.background) d.music = ""; else if (!d.music) return note("Choose a song for the background, or turn background music off.", true); delete d.background; d.sample_from = n(d.sample_from) || 0; }
   if (k === "sound") d.bpm = n(d.bpm) || 0; if (k === "video") d.music_from = n(d.music_from) || 0;
@@ -825,8 +826,8 @@ async function poll() {
   clearTimeout(timer); if (gone) return;
   try {
     const d = await api("state?rev=" + (S.rev || 0)); if (!d.items) d.items = S.items; const fresh = d.rev !== S.rev, had = JSON.stringify([S.now?.song, S.setup?.installing]); S = d; if (fresh && cur) { const now = S.items.find(x => x.id === cur.s.id); if (!now || now.trashed) unload(); else { cur.s = now; drawPlayer(); } }
-    if (first) { await loadSettings(); first = false; draw(); } else { drawSetup(); if (had !== JSON.stringify([S.now?.song, S.setup.installing])) drawBar(); }
-    helped(); fresh ? drawItems() : drawProgress(); if (fresh) watching?.(); if (/^The studio (isn|can)/.test($("note").textContent)) note("");
+    const start = first; if (first) { await loadSettings(); first = false; draw(); } else { drawSetup(); if (had !== JSON.stringify([S.now?.song, S.setup.installing])) drawBar(); }
+    helped(); fresh || start ? drawItems() : drawProgress(); if (fresh) watching?.(); if (/^The studio (isn|can)/.test($("note").textContent)) note("");
   } catch (e) { if (e instanceof TypeError && !/fetch|network/i.test(e.message)) console.error(e); note(S.hosted ? "The studio can't be reached right now. This page keeps trying." : "The studio isn't running anymore. Open it again with its desktop icon, and leave its black window open while you work. Your finished songs are safe.", true); }
   clearTimeout(timer); timer = setTimeout(poll, S.now || S.setup?.installing ? 1000 : 3000);
 }
