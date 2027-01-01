@@ -49,7 +49,7 @@ def master(paths: list[Path], out: Path, log=print) -> Path | None:
         src = save_wav(Path(tmp) / "mix.wav", mix * (0.5 / peak))          # headroom into the chain
         codec = ["-c:a", "flac", "-sample_fmt", "s32"] if out.suffix == ".flac" else ["-c:a", "pcm_s24le"]
         r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-af", CHAIN,
-                            *codec, "-map_metadata", "-1", "-bitexact", str(out)], capture_output=True, text=True)
+                            *codec, "-map_metadata", "-1", "-bitexact", str(out)], capture_output=True, encoding="utf-8", errors="replace")
     if r.returncode != 0 or not out.exists():
         log(f"Master: FFmpeg failed ({(r.stderr or '').strip()[-200:]}); skipped.")
         return None
@@ -58,7 +58,7 @@ def master(paths: list[Path], out: Path, log=print) -> Path | None:
 
 def songs(results, song_of: dict[str, str]) -> dict[str, list[Path]]:
     """{song name: its finished stem files}. Split stems group by the song they came from. Other uploads of the
-    same length are stems of one song ("mix"); uploads of different lengths are separate songs (as bleed removal
+    same length (within half a second) are stems of one song ("mix"); uploads of different lengths are separate songs (as bleed removal
     treats them)."""
     import soundfile as sf
     groups: dict[str, list[Path]] = {}
@@ -66,21 +66,22 @@ def songs(results, song_of: dict[str, str]) -> dict[str, list[Path]]:
     for r in results:
         if not (r.final and r.final.exists()):
             continue
-        base = r.name[:-len(" knocks")] if r.name.endswith(" knocks") else r.name
+        if getattr(r, "source", "") == "knocks":         # a copy: they're still in the guitar
+            continue
+        base = r.name
         if base in song_of:
             groups.setdefault(song_of[base], []).append(r.final)
         else:
-            loose.append((base, r.final))
+            loose.append((base, r.final, getattr(r, "stem_type", "")))
     if loose:
-        lengths = set()
-        for _, p in loose:
-            try:
-                lengths.add(sf.info(str(p)).frames)
-            except Exception:
-                lengths.add(-1)
-        if len(loose) > 1 and len(lengths) == 1:
-            groups.setdefault("mix", []).extend(p for _, p in loose)
-        else:
-            for base, p in loose:
-                groups.setdefault(base, []).append(p)
+        parts = [x for x in loose if x[2] != "full mix"]
+        try:
+            lengths = [sf.info(str(p)).duration for _, p, _ in parts]
+        except Exception:
+            lengths = []
+        if len(lengths) > 1 and max(lengths) - min(lengths) <= 0.5:
+            groups.setdefault("mix", []).extend(p for _, p, _ in parts)
+            loose = [x for x in loose if x[2] == "full mix"]     # the whole song isn't one of its own stems
+        for base, p, _ in loose:
+            groups.setdefault(base, []).append(p)
     return groups

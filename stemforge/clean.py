@@ -217,7 +217,16 @@ def run_vst_chain(audio: np.ndarray, sr: int, paths: list[str], log=print) -> np
             log(f"Could not load plugin {p}: {e}")
     if not plugins:
         return audio
-    return Pedalboard(plugins)(audio, sr).astype(np.float32)
+    x = audio if audio.shape[0] == 2 else np.repeat(audio[:1], 2, axis=0)        # many plugins are stereo only
+    try:
+        y = np.asarray(Pedalboard(plugins)(x, sr), dtype=np.float32)
+    except Exception as e:
+        log(f"The plugins failed, so they were skipped: {e}")
+        return audio
+    if y.shape != x.shape or not np.all(np.isfinite(y)):
+        log("The plugins returned unexpected audio, so they were skipped.")
+        return audio
+    return y if audio.shape[0] == 2 else y.mean(0, keepdims=True)
 
 
 def tame_side_hf(audio: np.ndarray, sr: int, amount: float, split_hz: float = 7000.0) -> np.ndarray:
@@ -286,6 +295,8 @@ def clean(audio: np.ndarray, sr: int, stem_type: str, settings: CleanSettings, l
     """Run the enabled stages. If `info` is given it receives details such as the codec rate used."""
     s = settings.strength
     x = audio
+    if x.shape[-1] < 2048:                     # a few hundredths of a second: nothing to measure
+        return x
     if settings.declick:
         from .declick import declick
         d: dict = {}

@@ -179,7 +179,7 @@ def _default_name(base: str, req: AceStepRequest) -> str:
     if req.task == "lego":
         return f"{base} + AI {req.track_name.replace('_', ' ')}"
     if req.task == "extract":
-        return f"{base} – {req.track_name.replace('_', ' ')}"
+        return f"{base} - {req.track_name.replace('_', ' ')}"
     if req.task == "complete":
         return f"{base} + AI band"
     return f"{base} (AI)"
@@ -187,9 +187,9 @@ def _default_name(base: str, req: AceStepRequest) -> str:
 
 def _unique_name(job: JobResult, name: str) -> str:
     name = _safe(name, keep_spaces=True)
-    existing = {r.name for r in job.stems}
+    existing = {r.name.lower() for r in job.stems}          # Windows files don't know upper from lower case
     out, n = name, 2
-    while out in existing:
+    while out.lower() in existing:
         out, n = f"{name} {n}", n + 1
     return out
 

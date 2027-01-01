@@ -42,11 +42,16 @@ NAME_PROGRAMS = [
 ]
 
 
+GUITARS = (24, 25, 26, 30)
+
+
 def gm_program(name: str, stem_type: str) -> int:
     """General MIDI program for a stem, from its name when that's specific, else from its type."""
-    low = " " + re.sub(r"[_\-.]+", " ", name.lower()) + " "
+    low = re.sub(r"[_\-.]+", " ", name.lower())
     for words, program in NAME_PROGRAMS:
-        if any(w in low for w in words):
+        if program in GUITARS and stem_type != "guitar":         # "Acoustic Piano", or a song called "Distance"
+            continue
+        if any(re.search(r"\b" + re.escape(w.replace("-", " ")) + (r"(ort\w*)?" if w == "dist" else "") + r"s?\d*\b", low) for w in words):
             return program
     return STEM_MIDI.get(stem_type, STEM_MIDI["other"])["program"]
 
@@ -215,6 +220,7 @@ def transcribe_drums(audio: np.ndarray, sr: int) -> pretty_midi.Instrument:
 def write_midi(instruments: list[pretty_midi.Instrument], tempo: float, path: Path) -> Path:
     pm = pretty_midi.PrettyMIDI(initial_tempo=tempo)
     for inst in instruments:
+        inst.name = inst.name.encode("latin-1", "replace").decode("latin-1")      # all that a MIDI file can hold
         pm.instruments.append(inst)
     path.parent.mkdir(parents=True, exist_ok=True)
     pm.write(str(path))

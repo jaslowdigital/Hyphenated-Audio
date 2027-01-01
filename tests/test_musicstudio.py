@@ -9,11 +9,12 @@ import time
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 import soundfile as sf
 from fastapi.testclient import TestClient
 
-from stemforge.musicstudio import create, engine, login, server
+from stemforge.musicstudio import create, engine, login, server, stems
 from stemforge.musicstudio.library import Library, peaks, safe_name
 
 SONG = dict(model="song", title="Porch Light", styles="Soul, Piano, soul", lyrics="[Verse]\nHello there", seconds=10, versions=2, seed=7)
@@ -24,8 +25,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "RUNNERS", Path(__file__).with_name("fake_engines"))
     monkeypatch.setattr(engine, "python", lambda key: Path(sys.executable))
     monkeypatch.setattr(engine, "installed", lambda key: True)
-    app = server.create_app(Library(tmp_path / "songs"))
-    return TestClient(app, base_url="http://127.0.0.1:7870")
+    lib = Library(tmp_path / "songs")
+    c = TestClient(server.create_app(lib), base_url="http://127.0.0.1:7870")
+    c.lib = lib
+    return c
 
 
 def wait(client, song_id, done, seconds=90):
@@ -679,7 +682,10 @@ def installs(tmp_path, monkeypatch):
 
     def env(d, *a, **k):
         did.append("packages")
-        return d / "python"
+        exe = d / ".venv" / ("Scripts/python.exe" if engine.WIN else "bin/python")
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.touch()
+        return exe
     monkeypatch.setattr(x, "_engine_env", env)
     monkeypatch.setattr(x, "_check", lambda *a: None)
     monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo))
@@ -701,7 +707,7 @@ def test_an_update_downloads_only_what_changed(installs, monkeypatch):
     assert installs("ace") == ["packages", *repos]
     assert installs("ace") == []                                                              # nothing changed
     exe = engine.python("ace")
-    exe.parent.mkdir(parents=True)
+    exe.parent.mkdir(parents=True, exist_ok=True)
     exe.touch()
     assert engine.installed("ace") and not engine.outdated("ace")
 
@@ -723,6 +729,9 @@ def test_engines_from_version_1_0_are_kept(installs):
     e = engine.ENGINES["ace"]
     e.dir.mkdir()
     (e.dir / engine.READY).write_text(json.dumps({k: v[1] for k, v in e.models.items()}))
+    exe = e.dir / ".venv" / ("Scripts/python.exe" if engine.WIN else "bin/python")
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.touch()
     assert installs("ace") == []
 
 
@@ -925,6 +934,7 @@ def splitter(monkeypatch, tmp_path):
     """))
     real = engine.follow
     monkeypatch.setattr(engine, "follow", lambda cmd, *a: real([sys.executable, f, cmd[-1]], *a))
+    monkeypatch.setattr("stemforge.separate.available_backend", lambda: "audio-separator")
 
 
 def test_stems_and_midi(client, splitter):
@@ -1011,7 +1021,7 @@ def test_progress_measures_the_files(tmp_path, monkeypatch):
     assert round(p.total - p.left) == 200_000_000
     write(e.model_dir / "acestep-v15-sft/old.bin", 40_000_000)                     # another model's, from an earlier try
     assert round(p.total - p.left) == 200_000_000
-    write(e.model_dir / ".cache/huggingface/download/a.incomplete", 30_000_000)
+    write(e.model_dir / "a.safetensors.123.part", 30_000_000)
     assert round(p.total - p.left) == 230_000_000 and p.rate > 0
     p.line(f"==> downloading {e.models['acestep-v15-sft'][0]}")
     p.look()
@@ -1278,3 +1288,233 @@ def test_a_stuck_download_starts_a_new_connection(client, tmp_path, monkeypatch)
             out = out or p.stuck()
         return out
     assert not minutes(5, 5_000_000) and not minutes(5, 100_000) and minutes(5, 100_000)
+
+
+def test_a_damaged_list_comes_back_from_its_copy(client):
+    client.post("/api/shelf/styles", json=dict(title="My style", text="soul"))
+    client.put("/api/settings", json=dict(drafts={"song": {"title": "Kept"}}))
+    for name in ("shelf.json", "settings.json"):
+        (client.lib.root / name).write_text('{"styles": [')                        # cut off, as by a power failure
+    client.post("/api/shelf/lyrics", json=dict(title="Words", text="la"))
+    assert client.lib.shelf()["styles"][0]["title"] == "My style"
+    assert client.get("/api/settings").json()["drafts"]["song"]["title"] == "Kept"
+
+
+def test_a_file_thats_open_for_a_moment_is_still_saved(tmp_path, monkeypatch):
+    from stemforge.musicstudio import library
+    real, tries = os.replace, []
+
+    def busy(a, b):
+        tries.append(1)
+        if len(tries) < 4:
+            raise PermissionError
+        real(a, b)
+    monkeypatch.setattr(library.os, "replace", busy)
+    library.write_json(tmp_path / "x.json", {"a": "é"})
+    assert library.read_json(tmp_path / "x.json") == {"a": "é"} and [p.name for p in tmp_path.iterdir()] == ["x.json"]
+
+
+def test_a_song_thats_open_elsewhere_isnt_half_deleted(client, monkeypatch):
+    from stemforge.musicstudio import library
+    i = client.lib.new("audio", "T", "", {}, "", "done")["id"]
+
+    def refuse(a, b):
+        raise PermissionError
+    with monkeypatch.context() as m:
+        m.setattr(library.os, "replace", refuse)
+        r = client.delete(f"/api/items/{i}")
+    assert r.status_code == 409 and "open" in r.json()["detail"] and client.lib.get(i)["title"] == "T"
+    assert client.delete(f"/api/items/{i}").status_code == 200 and not list(client.lib.root.glob(f"*{i}"))
+
+
+def test_finishing_that_cant_start_says_so(client, monkeypatch):
+    import numpy as np
+    item = client.lib.new("audio", "T", "", {}, "", "done")
+    sf.write(str(client.lib.dir(item["id"]) / "take_1.wav"), np.zeros((4800, 2)), 48000)
+    client.lib.add_take(item["id"], 1, None)
+    monkeypatch.setitem(sys.modules, "stemforge.pipeline", None)
+    client.post(f"/api/items/{item['id']}/takes/1/finish", json={})
+    end = time.time() + 10
+    while client.lib.get(item["id"])["takes"][0]["finish"]["status"] in ("queued", "working") and time.time() < end:
+        time.sleep(0.05)
+    assert client.lib.get(item["id"])["takes"][0]["finish"]["status"] == "failed"
+    assert client.delete(f"/api/items/{item['id']}").status_code == 200
+
+
+def test_odd_requests_get_an_answer(client):
+    i = client.lib.new("audio", "T", "", {}, "", "done")["id"]
+    assert client.post("/api/create/song", json=[]).status_code == 422
+    assert client.patch(f"/api/items/{i}", json=dict(title="  ")).status_code == 422
+    assert client.patch(f"/api/items/{i}", json=dict(title=" a  b ")).json()["title"] == "a b"
+
+
+def test_a_download_ends_with_the_studio(tmp_path):
+    child = "import time; from stemforge.musicstudio.tied import tie; tie(); print('on', flush=True); time.sleep(30)"
+    for tied, ends in ((True, True), (False, False)):
+        env = {k: v for k, v in os.environ.items() if k != "HYPHENATED_TIED"} | ({"HYPHENATED_TIED": "1"} if tied else {})
+        p = subprocess.Popen([sys.executable, "-c", child], cwd=engine.ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        assert p.stdout.readline().strip() == b"on"
+        time.sleep(0.7)
+        assert p.poll() is None                                                    # not before
+        p.stdin.close()
+        try:
+            p.wait(5 if ends else 1)
+            assert ends
+        except subprocess.TimeoutExpired:
+            assert not ends
+        p.kill()
+        p.wait()
+
+
+def test_an_engine_whose_programs_are_gone_is_installed_again(installs, monkeypatch):
+    x, e, did = installs.x, engine.ENGINES["ace"], []
+    args = type("A", (), dict(accept_terms=True, cpu=True))
+    installs("ace")
+    for p in e.dir.glob(".venv/**/python*"):
+        p.unlink()
+    monkeypatch.setattr(x, "_engine_env", lambda *a, **k: did.append("programs") or "python")
+    monkeypatch.setattr(x, "_check", lambda *a: None)
+    monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo))
+    x.studio_engine("ace", args)
+    assert did[0] == "programs" and len(did) == 4
+
+
+def test_the_meter_sees_what_really_comes_in(tmp_path, monkeypatch):
+    from stemforge.musicstudio import progress
+    monkeypatch.setattr(engine, "ENGINES_ROOT", tmp_path)
+    e, now = engine.ENGINES["ace"], [1e9]
+    monkeypatch.setattr(progress, "time", type("T", (), dict(time=staticmethod(lambda: now[0]))))
+    old = e.model_dir / ".cache/huggingface/download/x.incomplete"                 # from the older downloader
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"x" * 99_000_000)
+    p = progress.Progress(e, [["ACE-Step/Ace-Step1.5", 100_000_000]])
+    p.line("==> downloading ACE-Step/Ace-Step1.5")
+    part = e.model_dir / "model.part"
+
+    def run(seconds, at):
+        stuck = False
+        for _ in range(seconds // 2):
+            now[0] += 2
+            with open(part, "ab") as f:
+                f.truncate(min(100_000_000, int(at(now[0] - 1e9))))
+            p.look()
+            stuck = stuck or p.stuck()
+        return stuck
+    run(40, lambda s: s * 1e6)
+    assert 0.35 < 1 - p.left / p.total < 0.45 and 0.9e6 < p.rate < 1.1e6
+    assert not run(1200, lambda s: s * 1e6)                                        # checking a big file isn't a slow download
+    assert p.left < 200_000 and 0.9e6 < p.rate < 1.1e6
+
+
+def test_whats_there_already_isnt_shown_as_to_download(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "ENGINES_ROOT", tmp_path)
+    left = lambda: engine.Installer().state()["engines"]["ace"]["left"]
+    e, before = engine.ENGINES["ace"], left()
+    for name, n in (("a.safetensors", 4_000_000_000), ("b.safetensors.12.part", 1_000_000_000), (".cache/x.incomplete", 2_000_000_000),
+                    ("acestep-v15-sft/model.safetensors", 9_000_000_000)):                # more than there is counts as all of it
+        f = e.model_dir / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with open(f, "wb") as h:
+            h.truncate(n)
+    assert before - left() == 5_000_000_000 + 4_791_792_772
+
+
+def test_a_restart_goes_on_when_something_survives_it(client, monkeypatch):
+    """A program that was only just starting when its parent was stopped keeps the parent's output open."""
+    monkeypatch.setattr(engine, "installed", lambda k: False)
+    ran, real = [], engine._spawn
+    child = "import time;time.sleep(20)"
+
+    def spawn(cmd, **kw):
+        ran.append(cmd)
+        return real([sys.executable, "-c", "import subprocess,sys,time;subprocess.Popen([sys.executable,'-c','%s'],start_new_session=True,"
+                                            "creationflags=%d);print('==> studio-ace-core',flush=True);time.sleep(60)" % (child, 0)], **kw)
+    monkeypatch.setattr(engine, "_spawn", spawn)
+    if engine.WIN:                                                                  # only the one that was seen
+        monkeypatch.setattr(engine, "stop_all", lambda p: p.kill())
+    client.post("/api/engine/ace/install")
+    x = client.app.state.installer
+    end = time.time() + 10
+    while not x.log and time.time() < end:
+        time.sleep(0.05)
+    client.post("/api/engine/restart")
+    end = time.time() + 10
+    while len(ran) < 2 and time.time() < end:
+        time.sleep(0.05)
+    assert len(ran) == 2
+    x.close()
+
+
+def test_a_custom_voice_sings_every_kind_of_song(client, splitter, tmp_path):
+    lib = client.lib
+    voice = lib.new("audio", "Me", "Saved voice", dict(voice=True), "", "done")
+    sf.write(str(lib.dir(voice["id"]) / "take_1.wav"), np.sin(np.arange(48000 * 6) / 30) * 0.3, 48000)
+    lib.add_take(voice["id"], 1, None)
+    mine = dict(singer=f"{voice['id']}/1", singer_strength=80, singer_octave=-1)
+    sung = lambda s: s["status"] == "done" and all((t.get("voice") or {}).get("status") not in ("queued", "working") for t in s["takes"])
+
+    made = []
+    for model in ("ace", "yue", "song"):
+        r = client.post("/api/create/song", json={**SONG, **mine, "model": model, "versions": 2})
+        assert r.status_code == 200, r.text
+        s = wait(client, r.json()["id"], lambda s: len(s["takes"]) == 4 and sung(s))
+        assert [t["n"] for t in s["takes"]] == [1, 2, 3, 4] and [t.get("source") for t in s["takes"]] == [None, None, 1, 2]
+        assert s["takes"][2]["how"] == "Sung by Me, strength 80%" and s["takes"][2]["sung"] and s["settings"]["singer_title"] == "Me"
+        made.append(s["id"])
+    heard = json.loads((lib.dir(voice["id"]) / "heard.json").read_text())
+    assert (heard["strength"], heard["octave"], heard["sample_from"]) == (80, -1, 0) and heard["source"].endswith("lead.wav")
+
+    for mode in ("cover", "section", "extend", "add", "band"):
+        r = client.post("/api/create/remake", json=dict(source=f"{made[0]}/1", mode=mode, styles="soul", lyrics="[Verse]\nhey", end=3,
+                                                        versions=1, **mine))
+        assert r.status_code == 200, r.text
+        assert wait(client, r.json()["id"], lambda s: len(s["takes"]) == 2 and sung(s))["takes"][1]["sung"]
+
+    url = f"/api/items/{made[0]}/takes/1/sing"                                       # a song that's there already
+    assert client.post(url, json=dict(mine, singer_strength=30)).status_code == 200
+    s = wait(client, made[0], lambda s: len(s["takes"]) == 5 and sung(s))
+    assert s["takes"][4]["how"] == "Sung by Me, strength 30%" and not list(lib.dir(made[0]).glob("*.part"))
+
+    client.post(url, json=dict(mine, singer_strength=1))                             # what goes wrong leaves the song alone
+    s = wait(client, made[0], sung)
+    assert s["takes"][0]["voice"]["status"] == "failed" and "No voice" in s["takes"][0]["voice"]["message"] and len(s["takes"]) == 5
+    client.post(url, json=dict(mine, singer_strength=2))
+    wait(client, made[0], lambda s: s["takes"][0]["voice"]["status"] == "working")
+    assert client.post(url, json=mine).status_code == 409 and client.delete(f"/api/items/{made[0]}").status_code == 409
+    client.post(url + "/stop")
+    assert wait(client, made[0], sung)["takes"][0]["voice"]["status"] == "stopped"
+
+
+def test_a_custom_voice_needs_permission_and_singing(client, splitter):
+    lib = client.lib
+    i = lib.new("audio", "Someone", "Upload", {}, "", "done")["id"]
+    sf.write(str(lib.dir(i) / "take_1.wav"), np.sin(np.arange(48000 * 6) / 30) * 0.3, 48000)
+    lib.add_take(i, 1, None)
+    ask = lambda **k: client.post("/api/create/song", json={**SONG, "versions": 1, "singer": f"{i}/1", **k})
+    assert "permission" in ask().json()["detail"] and ask(allowed=True).status_code == 200
+    assert "nobody sings" in ask(allowed=True, lyrics="[Intro]").json()["detail"]
+    assert client.post(f"/api/items/{i}/takes/1/sing", json=dict(singer=f"{i}/1")).status_code == 422
+    for bad in (dict(singer_strength=101), dict(singer_octave=2), dict(singer="nothing/1")):
+        assert ask(allowed=True, **bad).status_code in (404, 422)
+    remake = create.Remake(mode="add", source="a/1", instrument="drums", mix=False, singer="b/1")
+    with pytest.raises(ValueError, match="no singing"):
+        remake.request(30)
+
+
+def test_the_new_voice_goes_where_the_old_one_was(tmp_path):
+    sr, t = 48000, np.arange(48000 * 3) / 48000
+    lead = np.stack([np.sin(2 * np.pi * 300 * t) * 0.3, np.sin(2 * np.pi * 300 * t) * 0.1], 1)
+    rest = np.stack([np.sin(2 * np.pi * 90 * t) * 0.2] * 2, 1)
+    for name, x, rate in (("lead", lead, sr), ("rest", rest, sr), ("new", np.sin(2 * np.pi * 300 * np.arange(24000 * 3) / 24000) * 0.05, 24000)):
+        sf.write(str(tmp_path / f"{name}.wav"), x, rate, subtype="FLOAT")
+    stems.resing(tmp_path / "lead.wav", tmp_path / "new.wav", tmp_path / "rest.wav", tmp_path / "out.wav")
+    y, r = sf.read(str(tmp_path / "out.wav"))
+    assert r == sr and y.shape == lead.shape and abs(y - lead - rest)[2000:-2000].max() < 0.01
+
+
+def test_custom_voices_are_only_offered_when_they_can_sing(client, tmp_path, monkeypatch):
+    assert client.get("/api/state").json()["can_sing"]
+    monkeypatch.setattr(engine, "RUNNERS", tmp_path)
+    assert not client.get("/api/state").json()["can_sing"]
+    r = client.post("/api/create/song", json={**SONG, "singer": "a/1"})
+    assert r.status_code == 409 and "aren't part" in r.json()["detail"]

@@ -207,3 +207,4 @@ dialog.big{max-height:94vh}.stems{display:grid;gap:14px}.stems h2{flex:1}.well{b
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .door{display:grid;place-items:center;min-height:100dvh;padding:20px;overflow:auto}.door form{display:grid;gap:14px;width:min(380px,100%)}.door h1{font-size:26px;font-weight:800;font-stretch:108%;margin:0 0 10px}.door label{font-weight:600}.door p{color:#ff9c8f;min-height:1.4em;margin:0}.door .main{background:var(--hot);color:var(--pen);font-weight:700;min-height:50px;border-radius:25px}
 .check.sure{margin:14px 0}
+.why.after { margin-top: 10px; }

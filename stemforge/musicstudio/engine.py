@@ -21,7 +21,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .progress import Progress, plan
+from .progress import Progress, fetched, plan
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINES_ROOT = Path(os.environ.get("HYPHENATED_ENGINES", ROOT / "engines"))
@@ -140,6 +140,13 @@ ENGINES = {e.key: e for e in [
             "whisper": ("openai/whisper-large-v3-turbo", "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
                         ["*.json", "*.safetensors", "merges.txt"])},
            "chatterbox", [f"chatterbox-tts @ {CHATTERBOX}"]),
+    Engine("sing", "Custom singing voices", 10, 8, "3.11", _TORCH27,
+           ["numpy<2", "scipy", "soundfile", "librosa==0.11.0", "transformers==4.57.1", "safetensors", "huggingface-hub"],
+           {"singer": ("Soul-AILab/SoulX-Singer", "6a2191717ed90cc1e33e10a34f40b4f4952261a0", ["model-svc.pt"]),
+            "pitch": ("Soul-AILab/SoulX-Singer-Preprocess", "83dc50289d22a81b1e9998f5b9e111aef7c1fdcd", ["rmvpe/*"]),
+            "whisper": ("openai/whisper-base", "e37978b90ca9030d5170a5c07aadb050351a65bb",
+                        ["config.json", "preprocessor_config.json", "model.safetensors"])},
+           "librosa"),
     Engine("sound", "Sounds", 18, 12, "3.12", _TORCH29,
            ["numpy==1.26.4", "einops==0.8.2", "pillow", "tqdm", "safetensors==0.7.0", "transformers==4.57.1",
             "diffusers==0.37.1", "ftfy", "regex", "imageio", "typing-extensions", "descript-audiotools==0.7.2",
@@ -169,6 +176,11 @@ def installed(key: str) -> bool:
     return python(key).is_file() and (ENGINES[key].dir / READY).is_file()
 
 
+def can_sing() -> bool:
+    """Whether this version has the part that sings in a custom voice. Without it, the page doesn't offer it."""
+    return (RUNNERS / "sing.py").is_file()
+
+
 def missing(key: str, model: str) -> bool:
     """Whether this extra is still to be downloaded."""
     had = ENGINES[key].has()
@@ -177,6 +189,11 @@ def missing(key: str, model: str) -> bool:
 
 def outdated(key: str) -> bool:
     return installed(key) and ENGINES[key].has() != ENGINES[key].wants()
+
+
+def _helper(cmd: list, **kw) -> subprocess.Popen:
+    """A program of ours that ends when the studio does: see tied.py."""
+    return _spawn(cmd, stdin=subprocess.PIPE, env={"HYPHENATED_TIED": "1"}, **kw)
 
 
 def _spawn(cmd: list, **kw) -> subprocess.Popen:
@@ -198,6 +215,11 @@ def stop(proc: subprocess.Popen) -> None:
 
 def stop_all(proc: subprocess.Popen) -> None:
     """A program and everything it started."""
+    if proc.stdin:
+        try:
+            proc.stdin.close()                       # one that had only just started isn't on the list yet: see tied.py
+        except OSError:
+            pass
     if proc.poll() is None:
         if WIN:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -328,7 +350,7 @@ def generate(key: str, request: dict, out_dir: Path, on_event, cancelled: thread
 
 def follow(cmd: list, on_event, cancelled: threading.Event) -> dict:
     """Run a helper that prints JSON lines like an engine does, until it ends. Returns its last line without a stage."""
-    proc, lines, log, last = _spawn(cmd, cwd=ROOT), queue.Queue(), deque(maxlen=60), {}
+    proc, lines, log, last = _helper(cmd, cwd=ROOT), queue.Queue(), deque(maxlen=60), {}
 
     def pump():
         for line in proc.stdout:
@@ -405,7 +427,7 @@ class Installer:
     @staticmethod
     def _splitting(key: str) -> bool:
         # songs also get stem splitting, which "Finish" uses
-        return key in ("ace", "yue", "song") and (not installed(key) or importlib.util.find_spec("audio_separator") is None)
+        return key in ("ace", "yue", "song", "sing") and (not installed(key) or importlib.util.find_spec("audio_separator") is None)
 
     def restart(self) -> None:
         """Stops the download and goes on with it over a new connection."""
@@ -434,8 +456,8 @@ class Installer:
                 first = [f"studio-{key}-core", "torch", "separation", "splitmodel"] if self._splitting(key) else []
                 agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
                 self.progress = Progress(ENGINES[key], plan(ENGINES[key], self._splitting(key), self._there(key)), self.rate)
-                self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
-                                    f"studio-{key}"], cwd=ROOT, **({} if WIN else dict(start_new_session=True)))
+                self.proc = _helper([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
+                                     f"studio-{key}"], cwd=ROOT, **({} if WIN else dict(start_new_session=True)))
             except OSError as e:
                 self.failed[key] = [str(e)]
                 continue
@@ -458,13 +480,17 @@ class Installer:
             time.sleep(2)
 
     def _read(self, proc, key, progress) -> None:
-        for line in proc.stdout:
-            line = line.strip()
-            if line:
-                self.log.append(line[:300])
-                with self.lock:
-                    progress.line(line)
+        def hear():
+            for line in proc.stdout:
+                line = line.strip()
+                if line and proc is self.proc:
+                    self.log.append(line[:300])
+                    with self.lock:
+                        progress.line(line)
+        ear = threading.Thread(target=hear, daemon=True)
+        ear.start()
         proc.wait()
+        ear.join(3)                                    # something it left behind could keep this open for hours
         with self.lock:
             self.times[key][1] = time.time()
             if self.closed:
@@ -494,8 +520,10 @@ class Installer:
             p = self.progress
             d.update(left=p.left, total=p.total, first=0 if have else p.first_left, done=min(0.99, 1 - p.left / p.total) if p.total else 0.0)
         elif not have or old:
-            split = self._splitting(k) and not any(x in ("ace", "yue", "song") for x in [self.key, *self.waiting] if x != k)
-            d["left"] = d["total"] = sum(n for _, n in plan(e, split, self._there(k)))
+            split = self._splitting(k) and not any(x in ("ace", "yue", "song", "sing") for x in [self.key, *self.waiting] if x != k)
+            steps = plan(e, split, self._there(k))
+            d["total"] = sum(n for _, n in steps)
+            d["left"] = d["total"] - fetched(e, steps)
         return d
 
     def state(self) -> dict:

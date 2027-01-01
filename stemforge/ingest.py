@@ -12,13 +12,16 @@ from .audio_io import AUDIO_EXTS
 MAX_ZIP_BYTES = 8 * 1024**3  # refuse zip bombs larger than 8 GB unpacked
 
 STEM_KEYWORDS = {
-    "vocals": ["vocal", "vox", "voice", "lead", "backing", "bgv", "choir", "acapella", "acappella", "sing"],
-    "drums": ["drum", "kick", "snare", "hat", "perc", "cymbal", "tom", "beat", "clap", "808"],
+    "vocals": ["vocal", "vox", "voice", "lead", "backing", "bgv", "choir", "singing", "singer", "acapella", "acappella", "sing"],
+    "drums": ["drum", "kick", "snare", "hat", "perc", "percussion", "hihat", "cymbal", "tom", "beat", "clap", "808"],
     "bass": ["bass", "sub", "upright", "contrabass", "doublebass", "standup"],
     "piano": ["piano", "keys", "rhodes", "organ", "epiano"],
     "guitar": ["guitar", "gtr", "acoustic"],
     "synth": ["synth", "pad", "lead_synth", "arp", "pluck", "strings", "string", "brass", "horn"],
 }
+
+# also as the start of a longer word, such as Bassline or Drumloop
+STARTS = ("vocal", "drum", "bass", "guitar", "piano", "synth", "snare", "cymbal")
 
 STEM_TYPES = ["auto", "vocals", "drums", "bass", "piano", "guitar", "synth", "other", "full mix"]
 
@@ -31,10 +34,11 @@ class InputFile:
 
 
 def guess_stem_type(name: str) -> str:
+    name = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)              # KickDrum
     tokens = [t for t in re.split(r"[^a-z0-9]+", name.lower()) if t]
 
     def hit(words: list[str]) -> bool:
-        return any(t.startswith(w) for t in tokens for w in words)
+        return any(re.fullmatch(rf"{w}s?\d*", t) or (w in STARTS and t.startswith(w)) for t in tokens for w in words)
 
     # drums first so "bass drum" / "kick sub" stay drums
     if hit(STEM_KEYWORDS["drums"]):
@@ -56,10 +60,10 @@ def collect_inputs(uploaded: list[str | Path], work_dir: Path) -> list[InputFile
     """Expand ZIPs, keep audio files, return them with a guessed stem type."""
     work_dir.mkdir(parents=True, exist_ok=True)
     found: list[Path] = []
-    for p in map(Path, uploaded):
+    for i, p in enumerate(map(Path, uploaded)):
         if p.suffix.lower() == ".zip":
-            found.extend(_extract_zip(p, work_dir / "unzipped" / safe_name(p.stem)))
-        elif p.suffix.lower() in AUDIO_EXTS:
+            found.extend(_extract_zip(p, work_dir / "unzipped" / f"{i + 1} {safe_name(p.stem)}"))
+        elif p.suffix.lower() in AUDIO_EXTS and not p.name.startswith("._"):        # a Mac's notes about a file
             found.append(p)
     files, seen = [], set()
     for p in sorted(found, key=lambda x: x.name.lower()):
@@ -84,9 +88,13 @@ def _extract_zip(zip_path: Path, dest: Path) -> list[Path]:
                 continue
             if any(part.startswith("__MACOSX") or part.startswith("._") for part in rel.parts):
                 continue
-            target = (dest / rel).resolve()
-            if not str(target).startswith(str(dest.resolve())):  # zip-slip guard
+            if ".." in rel.parts or rel.is_absolute():           # zip-slip guard
                 continue
+            # names that Windows can't have
+            folder = dest.joinpath(*(safe_name(part) for part in rel.parts[:-1]))
+            target, n = folder / (safe_name(rel.stem) + rel.suffix), 2
+            while target.exists():
+                target, n = folder / f"{safe_name(rel.stem)}_{n}{rel.suffix}", n + 1
             target.parent.mkdir(parents=True, exist_ok=True)
             with zf.open(info) as src, open(target, "wb") as dst:
                 dst.write(src.read())

@@ -7,7 +7,6 @@ if it's already running, just opens it in your browser. The setup scripts run th
 
 from __future__ import annotations
 
-import os
 import platform
 import stat
 import subprocess
@@ -24,9 +23,9 @@ def desktop() -> Path:
     if platform.system() == "Windows":           # follows OneDrive / moved Desktop folders
         try:
             out = subprocess.run(["powershell", "-NoProfile", "-Command",
-                                  "[Environment]::GetFolderPath('Desktop')"],
-                                 capture_output=True, text=True, timeout=30).stdout.strip()
-            if out:
+                                  "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Environment]::GetFolderPath('Desktop')"],
+                                 capture_output=True, encoding="utf-8", errors="replace", timeout=30).stdout.strip()
+            if out and Path(out).is_dir():
                 return Path(out)
         except Exception:
             pass

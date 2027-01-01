@@ -245,6 +245,19 @@ _separators: dict[str, object] = {}
 _sep_out = Path(tempfile.gettempdir()) / "hyphenated_restore"
 
 
+def release() -> None:
+    """Gives the graphics memory of the loaded models back."""
+    if _separators:
+        _separators.clear()
+        import gc
+        gc.collect()
+        try:
+            import torch
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
+
+
 def _uvr(e: Engine, x: np.ndarray, sr: int) -> np.ndarray | None:
     import soundfile as sf
     from audio_separator.separator import Separator
@@ -280,7 +293,7 @@ def _external(e: Engine, x: np.ndarray, sr: int, log) -> np.ndarray | None:
     with tempfile.TemporaryDirectory(prefix=f"hyph_{e.key}_") as tmp:
         src, dst = Path(tmp) / "in.wav", Path(tmp) / "out.wav"
         sf.write(src, x.T, sr, subtype="FLOAT")
-        cmd = [str(py), "-I", str(RUNNERS / f"{e.key}.py"), str(src), str(dst),
+        cmd = [str(py), "-I", "-X", "utf8", str(RUNNERS / f"{e.key}.py"), str(src), str(dst),
                "--engine-dir", str(engines_dir() / e.key)]
         log(f"{e.label}: running" + (" (this one is slow, especially without a GPU)" if e.slow else ""))
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "HF_HUB_DISABLE_TELEMETRY": "1"}

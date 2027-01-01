@@ -97,6 +97,18 @@ class JobResult:
 
 def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=print,
             progress=lambda frac, msg: None) -> JobResult:
+    made: list[Path] = []
+    try:
+        return _run_job(uploaded, out_root, opts, log, progress, made)
+    finally:
+        for d in made:
+            shutil.rmtree(d / "_work", ignore_errors=True)
+        from .restore import release
+        release()
+
+
+def _run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=print,
+            progress=lambda frac, msg: None, made: list | None = None) -> JobResult:
     job_dir = out_root / time.strftime("job_%Y%m%d_%H%M%S")
     n = 2
     while job_dir.exists():
@@ -104,6 +116,8 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
         n += 1
     ext = "." + (opts.output_format if opts.output_format in ("wav", "flac") else "wav")
     work = job_dir / "_work"
+    if made is not None:
+        made.append(job_dir)
     inputs = collect_inputs(uploaded, work)
     if not inputs:
         raise ValueError("No audio found. Supported: WAV, FLAC, MP3, AIFF, OGG, M4A, and ZIP folders of those.")
@@ -115,10 +129,24 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
     if len(inputs) == 1 and inputs[0].stem_type == "other":
         inputs[0].stem_type = "full mix"
 
+    good = []
+    for f in inputs:
+        try:
+            if not load_audio(f.path).size:
+                raise ValueError(f"{f.path.name} has no sound in it")
+            good.append(f)
+        except Exception as e:
+            log(f"Skipped: {e}")
+    if not good:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise ValueError("None of these files can be read as audio. They may be damaged.")
+    inputs = good
+
     source_info = {f.name: _safe_probe(f.path) for f in inputs}
 
     # ---- split full mixes
     stems: list[tuple[InputFile, bool]] = []   # (file, came from separation)
+    taken = {f.name.lower() for f in inputs}
     song_of: dict[str, str] = {}                # stem name -> the song it was split from
     for f in inputs:
         if f.stem_type == "full mix" and opts.split_mixes:
@@ -126,7 +154,11 @@ def run_job(uploaded: list[str | Path], out_root: Path, opts: JobOptions, log=pr
             parts = separate(f.path, work / "split" / f.name, log, quality=opts.split_quality)
             if parts:
                 for stem_type, p in parts.items():
-                    stems.append((InputFile(path=p, name=f"{f.name}_{stem_type}", stem_type=stem_type), True))
+                    name, n = f"{f.name}_{stem_type}", 2
+                    while name.lower() in taken:             # an upload has that name already
+                        name, n = f"{f.name}_{stem_type} {n}", n + 1
+                    taken.add(name.lower())
+                    stems.append((InputFile(path=p, name=name, stem_type=stem_type), True))
                     song_of[stems[-1][0].name] = f.name
                 continue
         stems.append((f, False))
@@ -339,10 +371,10 @@ def _safe_probe(path: Path) -> dict:
 
 def _report(results: list[StemResult], tempo: float, opts: JobOptions, edits: list[dict] | None = None) -> str:
     lines = [
-        f"# Hyphenated-Audio report",
+        "# Hyphenated-Audio report",
         "",
         f"Hyphenated-Audio {__version__} · tempo estimate **{tempo:.1f} BPM** · cleanup strength **{int(opts.strength * 100)}%**",
-        *( [f"", f"Recipe: **{opts.recipe}**"] if opts.recipe else [] ),
+        *( ["", f"Recipe: **{opts.recipe}**"] if opts.recipe else [] ),
         "",
         "| Stem | Type | Cleanup | MIDI notes |",
         "|---|---|---|---|",
