@@ -29,14 +29,17 @@ def test_master_level_and_peak(tmp_path):
 
 def test_grouping(tmp_path):
     class R:
-        def __init__(self, name, final):
-            self.name, self.final = name, final
+        def __init__(self, name, final, source="", stem_type="other"):
+            self.name, self.final, self.source, self.stem_type = name, final, source, stem_type
     a, b = _stem(tmp_path, "a", 220), _stem(tmp_path, "b", 330)
     c = _stem(tmp_path, "c", 440, seconds=3)
     assert songs([R("a", a), R("b", b)], {}) == {"mix": [a, b]}                       # same length: one song
     assert set(songs([R("a", a), R("c", c)], {})) == {"a", "c"}                      # different: two songs
-    g = songs([R("s_vocals", a), R("s_drums", b), R("s_vocals knocks", c)], {"s_vocals": "s", "s_drums": "s"})
-    assert g == {"s": [a, b, c]}
+    g = songs([R("s_vocals", a), R("s_drums", b), R("s_vocals knocks", c, "knocks")], {"s_vocals": "s", "s_drums": "s"})
+    assert g == {"s": [a, b]}                                                         # the knocks are in the guitar already
+    near = _stem(tmp_path, "near", 440, seconds=6.01)
+    assert songs([R("a", a), R("n", near)], {}) == {"mix": [a, near]}                 # as bleed removal sees it
+    assert songs([R("a", a), R("b", b), R("all", near, stem_type="full mix")], {}) == {"mix": [a, b], "all": [near]}
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")

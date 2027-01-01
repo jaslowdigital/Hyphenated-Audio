@@ -175,13 +175,21 @@ def run_lab(paths: list[Path], config_keys: list[str], out_root: Path, reference
     targets: dict[str, float] = {}
     n = max(len(paths) * len(configs), 1)
     step = 0
+    files: list[str] = []
     for path in paths:
         path = Path(path)
-        name = path.stem
-        x = load_audio(path)[:, : int(max_seconds * SAMPLE_RATE)]
+        name, i = path.stem, 2
+        while name.lower() in {f.lower() for f in files}:        # song.wav and song.mp3
+            name, i = f"{path.stem}_{i}", i + 1
+        try:
+            x = load_audio(path)[:, : int(max_seconds * SAMPLE_RATE)]
+        except Exception as e:
+            log(f"Skipped: {e}")
+            continue
+        files.append(name)
         ref = None
-        if references and name in references:
-            ref = load_audio(references[name])[:, : x.shape[1] + SAMPLE_RATE * 2]
+        if references and path.stem in references:
+            ref = load_audio(references[path.stem])[:, : x.shape[1] + SAMPLE_RATE * 2]
         stem_type = guess_stem_type(name)
         if stem_type == "other":
             stem_type = "full mix"
@@ -202,7 +210,9 @@ def run_lab(paths: list[Path], config_keys: list[str], out_root: Path, reference
                 log(f"{c.label} on {name}: {e}")
                 rows.append(LabRow(name, c.key, c.label, None, None, {}, str(e)))
         targets[name] = _listening_copies(name, x, outs, out_dir, rows)
-    result = LabResult(out_dir, rows, configs, [Path(p).stem for p in paths], targets)
+    if not files:
+        raise ValueError("None of these files can be read as audio. They may be damaged.")
+    result = LabResult(out_dir, rows, configs, files, targets)
     write_reports(result)
     progress(1.0, "Done")
     return result

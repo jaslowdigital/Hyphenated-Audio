@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,8 @@ if MODEL_DIR.is_dir():
 
 
 def available_backend() -> str | None:
+    if sys.modules.get("torch", 0) is None:          # PyTorch is broken here: see torch_guard.py
+        return None
     if importlib.util.find_spec("audio_separator") is not None:
         return "audio-separator"
     if importlib.util.find_spec("demucs") is not None:
@@ -72,6 +75,10 @@ def _label(paths) -> dict[str, Path]:
     result = {}
     for p in paths:
         n = p.name.lower()
+        # audio-separator writes "Song_(Vocals)_model.wav", Demucs "vocals.wav". The song's own title can have such a word too.
+        if found := re.findall(r"_\((vocals|drums|bass|piano|guitar|other)\)", n):
+            result[found[-1]] = p
+            continue
         for stem in ("vocals", "drums", "bass", "piano", "guitar", "other"):
             if stem in n:
                 result[stem] = p

@@ -140,14 +140,19 @@ def _detect(a):
     import time
     from stemforge.detect import detect, report_json, report_md
     from stemforge.ingest import collect_inputs
-    files = collect_inputs(a.inputs, Path(tempfile.mkdtemp(prefix="hyphenated_detect_")))
+    tmp = tempfile.TemporaryDirectory(prefix="hyphenated_detect_", ignore_cleanup_errors=True)
+    files = collect_inputs(a.inputs, Path(tmp.name))
     if not files:
         raise SystemExit("No audio found.")
     engines = [e.strip() for e in a.engines.split(",") if e.strip()] or None
     reports = []
     for f in files:
         print(f"\n{f.path.name}")
-        rep = detect(f.path, engines=engines, allow_download=not a.no_model_download, log=print, name=f.path.name)
+        try:
+            rep = detect(f.path, engines=engines, allow_download=not a.no_model_download, log=print, name=f.path.name)
+        except Exception as e:
+            print(f"  Skipped: {e}")
+            continue
         reports.append(rep)
         score = f"{rep.p_ai:.0%}" if rep.p_ai is not None else "-"
         print(f"  {rep.verdict} ({score}). {rep.agreement}")
@@ -167,7 +172,8 @@ def _compare(a):
     import tempfile
     from stemforge.ingest import collect_inputs
     from stemforge.lab import available_configs, match_references, run_lab
-    files = collect_inputs(a.inputs, Path(tempfile.mkdtemp(prefix="hyphenated_lab_")))
+    tmp = tempfile.TemporaryDirectory(prefix="hyphenated_lab_", ignore_cleanup_errors=True)
+    files = collect_inputs(a.inputs, Path(tmp.name))
     if not files:
         raise SystemExit("No audio found.")
     known = {c.key for c in available_configs(a.vst)}

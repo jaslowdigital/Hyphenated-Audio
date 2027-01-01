@@ -112,7 +112,8 @@ def preview_files(files, folder=None):
     if not paths:
         return gr.update(value=[], visible=False), "Drop files or a folder at the top to begin."
     try:
-        found = collect_inputs(paths, Path(tempfile.mkdtemp(prefix="stemforge_preview_")))
+        with tempfile.TemporaryDirectory(prefix="stemforge_preview_", ignore_cleanup_errors=True) as tmp:
+            found = collect_inputs(paths, Path(tmp))
     except Exception as e:
         return gr.update(value=[], visible=False), f"Couldn't read the upload: {e}"
     if not found:
@@ -150,11 +151,14 @@ def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, d
     if not paths:
         yield ("Drop some files or a folder at the top first.",) + blank
         return
-    overrides = {}
+    overrides, unknown = {}, []
     rows = table.values.tolist() if hasattr(table, "values") else (table or [])
     for row in rows:
         if len(row) >= 2 and row[0]:
-            overrides[str(row[0])] = row[1] if row[1] in STEM_TYPES else "auto"
+            kind = str(row[1] or "").strip().lower()
+            overrides[str(row[0])] = kind if kind in STEM_TYPES else "auto"
+            if kind not in STEM_TYPES:
+                unknown.append(f"\"{row[1]}\" isn't a type I know, so {row[0]} got the type its name suggests.")
 
     opts = JobOptions(
         strength=strength / 100, split_mixes=split, clean_audio=do_clean, make_midi=do_midi,
@@ -170,7 +174,7 @@ def process(files, folder, table, strength, split, do_clean, do_midi, out_fmt, d
         vst_paths=[l.strip() for l in (vst_text or "").splitlines() if l.strip()],
         stem_overrides=overrides,
     )
-    log_lines: list[str] = []
+    log_lines: list[str] = unknown
     yield ("⏳ Working… this can take a few minutes per song.",) + blank
     try:
         job = run_job(paths, OUT_ROOT, opts, log=lambda m: log_lines.append(f"- {m}"),
@@ -276,7 +280,7 @@ def run_studio(job_dir, stem, url, key, task_label, start, end, strength, instru
     msg = (f"🎧 **{len(paths)} take{'s' if len(paths) != 1 else ''} ready.** Listen, pick one and press "
            "**Keep this take**. Nothing changes in your job until you do.")
     return (msg, *players, gr.update(choices=labels, value=labels[0], visible=True), [str(p) for p in paths],
-            req.__dict__)
+            {**req.__dict__, "_job": str(job_dir), "_stem": stem})
 
 
 def keep_selected(job_dir, stem, take_label, take_paths, req_dict, mode, new_name):
@@ -285,7 +289,11 @@ def keep_selected(job_dir, stem, take_label, take_paths, req_dict, mode, new_nam
     if not job or not take_paths or not take_label or not req_dict:
         return ("Generate some takes first.",) + nothing
     take = take_paths[int(take_label.split()[-1]) - 1]
-    req = AceStepRequest(**req_dict)
+    made = {k: v for k, v in req_dict.items() if not k.startswith("_")}
+    if str(job_dir) != req_dict.get("_job", str(job_dir)):
+        return ("These takes belong to an earlier job. Generate new ones for this one.",) + nothing
+    stem = req_dict.get("_stem", stem)                 # what they were made from, also if you've picked another track since
+    req = AceStepRequest(**made)
     lines = []
     try:
         target = keep_take(job, stem, take, req, mode="replace" if mode.startswith("Replace") else "add",
@@ -342,20 +350,29 @@ def detector_cards(reports) -> str:
 
 
 def run_detector(files, folder, engines, allow_download, progress=gr.Progress()):
-    import time
-    from stemforge import detect as det
     paths = _paths(files) + _paths(folder)
     if not paths:
         return "Drop some files or a folder at the top first.", "", "", None, None
-    found = collect_inputs(paths, Path(tempfile.mkdtemp(prefix="hyphenated_detect_")))
+    with tempfile.TemporaryDirectory(prefix="hyphenated_detect_", ignore_cleanup_errors=True) as tmp:
+        return _detector(collect_inputs(paths, Path(tmp)), engines, allow_download, progress)
+
+
+def _detector(found, engines, allow_download, progress):
+    import time
+    from stemforge import detect as det
     if not found:
         return "No audio found in that upload.", "", "", None, None
     keys = [e.key for e in det.ENGINES if e.name in (engines or [])] or None
     reports, log = [], []
     for i, f in enumerate(found):
         progress(i / len(found), desc=f"Checking {f.path.name}")
-        reports.append(det.detect(f.path, engines=keys, allow_download=allow_download, log=log.append,
-                                  name=f.path.name))
+        try:
+            reports.append(det.detect(f.path, engines=keys, allow_download=allow_download, log=log.append,
+                                      name=f.path.name))
+        except Exception as e:
+            log.append(f"Skipped: {e}")
+    if not reports:
+        return "None of these files can be read as audio. They may be damaged.", "", "", None, None
     out = OUT_ROOT / "detections"
     out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
@@ -375,17 +392,22 @@ def lab_configs(vst_text=""):
 
 
 def run_ab_lab(files, folder, refs, config_labels, seconds, vst_text, progress=gr.Progress()):
-    import shutil
-    from stemforge.lab import run_lab
     paths = _paths(files) + _paths(folder)
     if not paths:
         return "Drop some files or a folder at the top first.", "", gr.update(choices=[], value=None), \
             gr.update(choices=[], value=None), None, None, {}
-    found = collect_inputs(paths, Path(tempfile.mkdtemp(prefix="hyphenated_lab_")))
+    with tempfile.TemporaryDirectory(prefix="hyphenated_lab_", ignore_cleanup_errors=True) as tmp:
+        return _ab_lab(collect_inputs(paths, Path(tmp)), refs, config_labels, seconds, vst_text, progress)
+
+
+def _ab_lab(found, refs, config_labels, seconds, vst_text, progress):
+    import shutil
+    from stemforge.lab import run_lab
     if not found:
         return "No audio found in that upload.", "", gr.update(), gr.update(), None, None, {}
     cfgs = lab_configs(vst_text)
     keys = [c.key for c in cfgs if c.label in (config_labels or [])] or ["bypass", "shelf"]
+    keys += [c.key for c in cfgs if c.kind == "plugin" and c.key not in keys]        # the ones you typed in the box
     inputs = [f.path for f in found]
     from stemforge.lab import match_references
     references = match_references(inputs, _paths(refs))
@@ -432,7 +454,7 @@ def info(key: str):
 
 
 def build_ui() -> gr.Blocks:
-    with gr.Blocks(title="Hyphenated-Audio", analytics_enabled=False) as demo:
+    with gr.Blocks(title="Hyphenated-Audio", analytics_enabled=False, delete_cache=(3600, 86400)) as demo:
         job_state = gr.State(None)       # job folder of the current job
         takes_state = gr.State([])       # downloaded ACE-Step takes
         req_state = gr.State(None)       # the request that made them

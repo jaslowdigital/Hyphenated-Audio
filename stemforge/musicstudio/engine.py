@@ -203,6 +203,11 @@ def stop(proc: subprocess.Popen) -> None:
 
 def stop_all(proc: subprocess.Popen) -> None:
     """A program and everything it started."""
+    if proc.stdin:
+        try:
+            proc.stdin.close()                       # one that had only just started isn't on the list yet: see tied.py
+        except OSError:
+            pass
     if proc.poll() is None:
         if WIN:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -463,13 +468,17 @@ class Installer:
             time.sleep(2)
 
     def _read(self, proc, key, progress) -> None:
-        for line in proc.stdout:
-            line = line.strip()
-            if line:
-                self.log.append(line[:300])
-                with self.lock:
-                    progress.line(line)
+        def hear():
+            for line in proc.stdout:
+                line = line.strip()
+                if line and proc is self.proc:
+                    self.log.append(line[:300])
+                    with self.lock:
+                        progress.line(line)
+        ear = threading.Thread(target=hear, daemon=True)
+        ear.start()
         proc.wait()
+        ear.join(3)                                    # something it left behind could keep this open for hours
         with self.lock:
             self.times[key][1] = time.time()
             if self.closed:

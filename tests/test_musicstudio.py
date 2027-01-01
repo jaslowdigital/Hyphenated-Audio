@@ -1415,3 +1415,29 @@ def test_whats_there_already_isnt_shown_as_to_download(tmp_path, monkeypatch):
         with open(f, "wb") as h:
             h.truncate(n)
     assert before - left() == 5_000_000_000 + 4_791_792_772
+
+
+def test_a_restart_goes_on_when_something_survives_it(client, monkeypatch):
+    """A program that was only just starting when its parent was stopped keeps the parent's output open."""
+    monkeypatch.setattr(engine, "installed", lambda k: False)
+    ran, real = [], engine._spawn
+    child = "import time;time.sleep(20)"
+
+    def spawn(cmd, **kw):
+        ran.append(cmd)
+        return real([sys.executable, "-c", "import subprocess,sys,time;subprocess.Popen([sys.executable,'-c','%s'],start_new_session=True,"
+                                            "creationflags=%d);print('==> studio-ace-core',flush=True);time.sleep(60)" % (child, 0)], **kw)
+    monkeypatch.setattr(engine, "_spawn", spawn)
+    if engine.WIN:                                                                  # only the one that was seen
+        monkeypatch.setattr(engine, "stop_all", lambda p: p.kill())
+    client.post("/api/engine/ace/install")
+    x = client.app.state.installer
+    end = time.time() + 10
+    while not x.log and time.time() < end:
+        time.sleep(0.05)
+    client.post("/api/engine/restart")
+    end = time.time() + 10
+    while len(ran) < 2 and time.time() < end:
+        time.sleep(0.05)
+    assert len(ran) == 2
+    x.close()

@@ -54,7 +54,7 @@ goto done
 set /p SEP=" Install stem splitting for full songs? Large download (y/n): "
 if /i "%SEP%"=="y" (
   set /p GPU=" Do you have an NVIDIA graphics card? (y/n): "
-  if /i "!GPU!"=="y" ( pip install "audio-separator[gpu]" ) else ( pip install -r requirements-separation.txt )
+  if /i "!GPU!"=="y" ( python scripts\install_extras.py --only torch separation ) else ( pip install -r requirements-separation.txt )
 )
 echo  Add the rest any time with:  .venv\Scripts\python.exe scripts\install_extras.py
 

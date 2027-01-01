@@ -39,7 +39,11 @@ def _load_ffmpeg(path: Path, sr: int) -> np.ndarray:
     channels = _probe_channels(path)
     ch = 1 if channels == 1 else 2
     cmd = ["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", str(ch), "-ar", str(sr), "-"]
-    out = subprocess.run(cmd, capture_output=True, check=True).stdout
+    r = subprocess.run(cmd, capture_output=True)
+    out = r.stdout
+    if r.returncode or not out:
+        why = r.stderr.decode("utf-8", "replace").strip().splitlines()
+        raise ValueError(f"{path.name} can't be read as audio" + (f" ({why[-1][-200:]})" if why else ""))
     return np.frombuffer(out, dtype=np.float32).reshape(-1, ch).T.copy()
 
 
@@ -61,7 +65,7 @@ def probe(path: str | Path) -> dict:
         return {"format": {"format_name": info.format, "duration": info.duration},
                 "streams": [{"codec_type": "audio", "channels": info.channels, "sample_rate": info.samplerate}]}
     cmd = ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)]
-    return json.loads(subprocess.run(cmd, capture_output=True, check=True, text=True).stdout)
+    return json.loads(subprocess.run(cmd, capture_output=True, check=True, encoding="utf-8", errors="replace").stdout)
 
 
 OUTPUT_FORMATS = ("wav", "flac")
@@ -83,4 +87,4 @@ def rms(x: np.ndarray) -> float:
 def match_loudness(processed: np.ndarray, reference: np.ndarray) -> np.ndarray:
     """Match RMS so before/after comparisons are fair (the louder version always sounds 'better')."""
     gain = rms(reference) / rms(processed)
-    return processed * min(gain, 4.0)
+    return processed * min(gain, 4.0, 0.999 / max(float(np.max(np.abs(processed))), 1e-9))      # louder would clip

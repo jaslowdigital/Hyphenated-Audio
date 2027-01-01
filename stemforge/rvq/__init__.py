@@ -60,6 +60,31 @@ def detect_rate(audio: np.ndarray, sr: int) -> tuple[float, bool]:
     return DEFAULT_RATE, False
 
 
+PIECE_S, JOIN_S = 240, 4            # the engine needs about 25 MB a second, so long files go through it in pieces
+
+
+def _pieces(y: np.ndarray, sr: int, **kw):
+    n, size, join = y.shape[-1], PIECE_S * sr, JOIN_S * sr
+    if n <= size * 1.5:
+        return engine.process(y, sr, **kw)
+    out, reps, count = np.zeros(y.shape, np.float32), [], int(np.ceil((n - join) / (size - join)))
+    step = (n - join) / count                                # pieces of the same length, so none is very short
+    fade = np.linspace(0, 1, join, dtype=np.float32)
+    for i in range(count):
+        a, b = int(i * step), n if i == count - 1 else int((i + 1) * step) + join
+        x, rep = engine.process(y[:, a:b], sr, **kw)
+        x = np.array(x, dtype=np.float32)
+        if i:
+            x[:, :join] *= fade
+        if i < count - 1:
+            x[:, -join:] *= fade[::-1]
+        out[:, a:b] += x
+        reps.append(rep)
+    if not all(reps):
+        return out, None
+    return out, {k: {m: float(np.mean([r[k][m] for r in reps])) for m in reps[0][k]} for k in ("before", "after")}
+
+
 def remove_rvq_artifacts(audio: np.ndarray, sr: int, stem_type: str, strength: float,
                          rate: float | None = None, log=print) -> RvqResult:
     """Run the RVQ engine's six DSP stages on one stem. `rate=None` detects the codec frame rate."""
@@ -74,7 +99,7 @@ def remove_rvq_artifacts(audio: np.ndarray, sr: int, stem_type: str, strength: f
     if rate is None:
         rate, detected = detect_rate(y, sr)
     cfg = _STEM_CFG.get(stem_type, _DEFAULT_CFG)
-    out, rep = engine.process(
+    out, rep = _pieces(
         y, sr,
         strength=float(np.clip(strength, 0.0, 1.0)),
         hf_start=HF_START * cfg["hf_scale"],
