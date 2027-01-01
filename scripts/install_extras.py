@@ -61,9 +61,7 @@ STEPS = ["torch", "separation", "spectttra", "forensics", "deshimmer", "models",
          *RESTORE_STEPS]
 sys.path.insert(0, str(ROOT))
 from stemforge.musicstudio.engine import ENGINES as STUDIO  # noqa: E402
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from get_model import get_model  # noqa: E402
+from stemforge.musicstudio.get_model import get_model  # noqa: E402
 
 # Hyphenated Music Studio installs these from its own window
 ON_REQUEST = ["splitmodel", *(f"studio-{k}" for k in STUDIO), *(f"studio-{k}-core" for k in STUDIO)]

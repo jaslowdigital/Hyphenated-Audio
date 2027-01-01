@@ -1191,8 +1191,7 @@ def test_a_broken_download_goes_on(tmp_path, monkeypatch):
     import hashlib
     import threading
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    sys.path.insert(0, str(engine.ROOT / "scripts"))
-    import get_model as g
+    from stemforge.musicstudio import get_model as g
     big, small, asked = os.urandom(900_000), b"hello", []
     bad = [True]
 
