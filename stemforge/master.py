@@ -49,7 +49,7 @@ def master(paths: list[Path], out: Path, log=print) -> Path | None:
         src = save_wav(Path(tmp) / "mix.wav", mix * (0.5 / peak))          # headroom into the chain
         codec = ["-c:a", "flac", "-sample_fmt", "s32"] if out.suffix == ".flac" else ["-c:a", "pcm_s24le"]
         r = subprocess.run([ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-af", CHAIN,
-                            *codec, str(out)], capture_output=True, text=True)
+                            *codec, "-map_metadata", "-1", "-bitexact", str(out)], capture_output=True, text=True)
     if r.returncode != 0 or not out.exists():
         log(f"Master: FFmpeg failed ({(r.stderr or '').strip()[-200:]}); skipped.")
         return None

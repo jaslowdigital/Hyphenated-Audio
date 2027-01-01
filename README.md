@@ -51,6 +51,7 @@ A separate program that makes and remakes songs, and makes speech, sounds, pictu
 - **Start from an idea:** describe a song and the Fast engine writes lyrics and styles for it.
 - **Remake:** play a song in a new style, redo one part, make it longer, add an instrument, or build a band around a single part. It can also write down the words of a recording.
 - **Score editor:** swap chords, change the tempo, give the sung tune to an instrument, and see whether the tune is still the same.
+- **Metadata editor:** in every track's menu. Write the title, artist, album, track number, production studio, "made with" and any tag of your own into the WAV and MP3 you download, and save templates. Nothing is written by itself. Song engines add no watermark that we know of; the Voices engine puts an inaudible AI mark in the speech it makes, and that stays in.
 - **Speech in your own voice:** record 10 to 30 seconds and it speaks your script in that voice, in 21 languages. Or describe a voice and use that. Moods, speed, and subtitles spoken at their own times. Only copy a voice that's yours, or that you have permission to use.
 - **Write down a recording:** turns speech into a script or timed subtitles.
 - **Finish:** clean up, split into stems, make MIDI and master, by hand or for every new song.

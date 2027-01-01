@@ -62,8 +62,11 @@ STEPS = ["torch", "separation", "spectttra", "forensics", "deshimmer", "models",
 sys.path.insert(0, str(ROOT))
 from stemforge.musicstudio.engine import ENGINES as STUDIO  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from get_model import get_model  # noqa: E402
+
 # Hyphenated Music Studio installs these from its own window
-ON_REQUEST = ["splitmodel", *(f"studio-{k}" for k in STUDIO)]
+ON_REQUEST = ["splitmodel", *(f"studio-{k}" for k in STUDIO), *(f"studio-{k}-core" for k in STUDIO)]
 
 
 def say(msg: str) -> None:
@@ -194,24 +197,29 @@ def step_acestep(args) -> str:
     return note
 
 
-def studio_engine(key: str, args) -> str:
+def studio_engine(key: str, args, core: bool = False) -> str:
     """One engine for Hyphenated Music Studio, with its models, so it never needs the internet again. For an engine that's
-    there already, only what this version of the program changed: its packages, a model, or nothing."""
+    there already, only what this version of the program changed: its packages, a model, or nothing.
+    core: only what it can't work without; the rest is fetched by running this again."""
     e = STUDIO[key]
     if e.terms and not args.accept_terms:
         raise RuntimeError(f"{e.terms} If you accept that, run this again with --accept-terms.")
     e.dir.mkdir(parents=True, exist_ok=True)
     from stemforge.musicstudio.engine import READY
+    ready, before = e.dir / READY, e.dir / "before.json"
     had, wants = e.has(), e.wants()
     if had == wants:
         return "already up to date"
-    models = {k: v for k, v in e.models.items() if had.get("models", {}).get(k) != wants["models"][k]}
-    (e.dir / READY).unlink(missing_ok=True)
-    if had:                              # so that an update that's cut off continues with only this
-        (e.dir / "before.json").write_text(json.dumps(had), encoding="utf-8")
-    elif (e.dir / "before.json").is_file():
-        had = json.loads((e.dir / "before.json").read_text(encoding="utf-8"))
-        models = {k: v for k, v in e.models.items() if had["models"].get(k) != wants["models"][k]}
+    if e.only_extras():                  # it stays usable meanwhile
+        if core:
+            return "already there"
+    else:
+        ready.unlink(missing_ok=True)
+        if had:                          # so that an update that's cut off continues with only this
+            before.write_text(json.dumps(had), encoding="utf-8")
+        elif before.is_file():
+            had = json.loads(before.read_text(encoding="utf-8"))
+    there = {k: v for k, v in wants["models"].items() if had.get("models", {}).get(k) == v}
     have = sum(p.stat().st_size for p in e.dir.rglob("*") if p.is_file())
     need, free = max(3e9, (e.gb + 3) * 1e9 - have), shutil.disk_usage(e.dir).free
     if free < need:
@@ -220,14 +228,21 @@ def studio_engine(key: str, args) -> str:
         vpy = e.dir / ".venv" / ("Scripts/python.exe" if WIN else "bin/python")
     else:
         vpy = _engine_env(e.dir, e.python, e.packages, args, e.torch, "cu128", no_deps=e.no_deps)
-    _check(vpy, e.check)
-    for folder, (repo, revision, files) in models.items():         # files that stayed the same aren't downloaded again
-        say(f"downloading {repo}")
-        run([vpy, "-c", "import json, sys; from huggingface_hub import snapshot_download as get; "
-             "get(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3], allow_patterns=json.loads(sys.argv[4]))",
-             repo, revision, e.model_dir / folder, json.dumps(files)])
-    (e.dir / READY).write_text(json.dumps(wants), encoding="utf-8")
-    (e.dir / "before.json").unlink(missing_ok=True)
+    if not e.only_extras():
+        _check(vpy, e.check)
+
+    def usable() -> None:
+        if all(k in there for k in e.models if k not in e.extras):
+            ready.write_text(json.dumps(dict(packages=wants["packages"], models=there)), encoding="utf-8")
+            before.unlink(missing_ok=True)
+    usable()
+    for folder in sorted(e.models, key=lambda k: k in e.extras):
+        if folder not in there and not (core and folder in e.extras):
+            repo, revision, files = e.models[folder]
+            say(f"downloading {repo}")
+            get_model(repo, revision, e.model_dir / folder, files)
+            there[folder] = wants["models"][folder]
+            usable()
     return f"installed in {e.dir}"
 
 
@@ -396,7 +411,7 @@ def main() -> int:
         say(s)
         t = time.time()
         try:
-            msg = studio_engine(s[7:], args) if s.startswith("studio-") else globals()[f"step_{s}"](args)
+            msg = studio_engine(s[7:].removesuffix("-core"), args, s.endswith("-core")) if s.startswith("studio-") else globals()[f"step_{s}"](args)
             results.append((s, "OK", msg))
         except subprocess.CalledProcessError as e:
             results.append((s, "FAILED", f"a command failed (exit {e.returncode}); see the messages above"))

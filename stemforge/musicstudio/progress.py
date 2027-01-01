@@ -68,18 +68,16 @@ def _entries(kind: str) -> set[Path]:
 def plan(e, with_splitting: bool, others=()) -> list[list]:
     """[step, bytes] for what an engine still has to fetch. `others` are the engines that are there before it."""
     from ..separate import MODEL_DIR
-    had, wants, out = e.has(), e.wants(), []
+    had, wants, out, split = e.has(), e.wants(), [], []
     if with_splitting:
         for k, n in FIRST.items():
             there = any(MODEL_DIR.glob("*.ckpt")) if k == "splitmodel" else \
                 importlib.util.find_spec("torch" if k == "torch" else "audio_separator") is not None
-            out.append([k, 0 if there else n])
+            split.append([k, 0 if there else n])
     if had.get("packages") != wants["packages"]:
         out.append(["software", OTHER + (0 if any(o.torch == e.torch for o in others) else TORCH)])
-    for k, v in e.models.items():
-        if had.get("models", {}).get(k) != wants["models"][k]:
-            out.append([v[0], MODEL_BYTES.get(v[1], 0)])
-    return out
+    models = {k: [v[0], MODEL_BYTES.get(v[1], 0)] for k, v in e.models.items() if had.get("models", {}).get(k) != wants["models"][k]}
+    return [*out, *(m for k, m in models.items() if k not in e.extras), *split, *(m for k, m in models.items() if k in e.extras)]
 
 
 class Progress:
@@ -93,6 +91,9 @@ class Progress:
         self.before: set[Path] = set()
         self.first = True
         self.announced = 0.0
+        self.slow = 0.0                     # since when it's been too slow to be right
+        need = {"software", *(v[0] for k, v in e.models.items() if k not in e.extras)}
+        self.needed = [i for i, (k, _) in enumerate(steps) if k in need]
 
     def line(self, text: str) -> None:
         if m := SIZE.match(text):
@@ -103,9 +104,11 @@ class Progress:
         if not text.startswith("==> "):
             return
         name = text[4:].strip()
+        if name.startswith("studio-") and self.at >= 0:      # its second part, the extras
+            return
         name = "software" if name.startswith("studio-") else name.removeprefix("downloading ")
         for i, (step, _) in enumerate(self.steps):
-            if step == name:
+            if step == name and i > self.at:
                 self.look()
                 self.done[:i] = [n for _, n in self.steps[:i]]
                 self.at, self.first, self.announced = i, True, 0.0
@@ -142,6 +145,22 @@ class Progress:
         t, g = self.samples[0]
         if now - t >= 6 and self.got - g > 2e6:           # unpacking isn't downloading, so it keeps the last speed
             self.rate = (self.got - g) / (now - t)
+
+    def stuck(self, minutes: float = 6, speed: float = 300_000) -> bool:
+        """A model that's been coming in at a trickle for a while."""
+        now = time.time()
+        model = self.at >= 0 and "/" in self.steps[self.at][0]
+        t, g = self.samples[0] if self.samples else (now, 0)
+        if not model or now - t < 60 or (self.got - g) / (now - t) > speed:
+            self.slow = 0.0
+        elif not self.slow:
+            self.slow = now
+        return bool(self.slow) and now - self.slow > minutes * 60
+
+    @property
+    def first_left(self) -> float:
+        """What's still to come before it can be used."""
+        return sum(max(0.0, self.steps[i][1] - self.done[i]) for i in self.needed)
 
     @property
     def total(self) -> float:

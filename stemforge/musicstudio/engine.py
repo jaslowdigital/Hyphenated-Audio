@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import os
+import importlib.util
 import queue
+import signal
 import subprocess
 import sys
 import threading
@@ -50,6 +52,7 @@ class Engine:
     check: str                  # module that must import when the install is done
     no_deps: list[str] = field(default_factory=list)
     terms: str = ""             # shown, and must be accepted, before installing
+    extras: tuple = ()          # models it works without. They're fetched last, while you can already use it
 
     @property
     def dir(self) -> Path:
@@ -76,6 +79,13 @@ class Engine:
         return self.wants() if d == {k: v[1] for k, v in self.models.items()} else dict(packages=self.wants()["packages"], models={})
 
 
+    def only_extras(self) -> bool:
+        """Whether nothing but extras is missing or old, so that it can be used while they're fetched."""
+        had, wants = self.has(), self.wants()
+        return bool(had) and had["packages"] == wants["packages"] and all(
+            had["models"].get(k) == v for k, v in wants["models"].items() if k not in self.extras)
+
+
 _TORCH27 = ["torch==2.7.1", "torchaudio==2.7.1", "torchvision==0.22.1"]
 _TORCH29 = ["torch==2.9.0", "torchaudio==2.9.0", "torchvision==0.24.0"]
 _DIFFUSERS = ["diffusers==0.37.1", "transformers==4.57.1", "accelerate==1.12.0", "safetensors", "sentencepiece",
@@ -94,7 +104,7 @@ ENGINES = {e.key: e for e in [
            {".": ("ACE-Step/Ace-Step1.5", "19671f406d603126926c1b7e2adc169acbcade22", None),
             "acestep-v15-sft": ("ACE-Step/acestep-v15-sft", "c410d249e71ea9385a7b586865e65b1473e1098d", None),
             "acestep-v15-base": ("ACE-Step/acestep-v15-base", "e432212fec32b8965a14ffa57ae653438d6abd14", None)},
-           "acestep.inference", [f"ace-step @ {ACE}"]),
+           "acestep.inference", [f"ace-step @ {ACE}"], extras=("acestep-v15-sft", "acestep-v15-base")),
     Engine("yue", "Composer songs", 17, 16, "3.12", ["torch==2.10.0"],
            ["transformers==4.57.6", "huggingface-hub==0.36.2", "safetensors==0.7.0", "tiktoken==0.12.0", "numpy==2.2.6",
             "soundfile==0.13.1", "accelerate==1.13.0"],
@@ -159,6 +169,12 @@ def installed(key: str) -> bool:
     return python(key).is_file() and (ENGINES[key].dir / READY).is_file()
 
 
+def missing(key: str, model: str) -> bool:
+    """Whether this extra is still to be downloaded."""
+    had = ENGINES[key].has()
+    return bool(had) and model in ENGINES[key].extras and model not in had["models"]
+
+
 def outdated(key: str) -> bool:
     return installed(key) and ENGINES[key].has() != ENGINES[key].wants()
 
@@ -178,6 +194,19 @@ def stop(proc: subprocess.Popen) -> None:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+
+
+def stop_all(proc: subprocess.Popen) -> None:
+    """A program and everything it started."""
+    if proc.poll() is None:
+        if WIN:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)          # it was started as its own group
+            except (ProcessLookupError, PermissionError):
+                pass
+    stop(proc)
 
 
 KEEP = 10 * 60                  # seconds a finished engine stays loaded, waiting for the next request
@@ -347,6 +376,7 @@ class Installer:
         self.log: deque[str] = deque(maxlen=200)
         self.progress: Progress | None = None
         self.rate = 0.0
+        self.again = self.closed = False
         self.lock = threading.RLock()
 
     @property
@@ -374,7 +404,22 @@ class Installer:
 
     @staticmethod
     def _splitting(key: str) -> bool:
-        return key in ("ace", "yue", "song") and not installed(key)       # songs also get stem splitting, which "Finish" uses
+        # songs also get stem splitting, which "Finish" uses
+        return key in ("ace", "yue", "song") and (not installed(key) or importlib.util.find_spec("audio_separator") is None)
+
+    def restart(self) -> None:
+        """Stops the download and goes on with it over a new connection."""
+        with self.lock:
+            if self.key and self.proc:
+                self.again = True
+                stop_all(self.proc)
+
+    def close(self) -> None:
+        with self.lock:
+            self.closed = True
+            self.waiting.clear()
+            if self.key and self.proc:
+                stop_all(self.proc)
 
     def _next(self) -> None:
         self.key = ""
@@ -382,18 +427,20 @@ class Installer:
             key = self.waiting.pop(0)
             try:
                 updating = installed(key)
-                if updating:
+                if updating and not ENGINES[key].only_extras():
                     release()                          # its files can't be replaced while they're in use
                 self.log.clear()
-                first = ["torch", "separation", "splitmodel"] if self._splitting(key) else []
+                # what a first song needs comes first
+                first = [f"studio-{key}-core", "torch", "separation", "splitmodel"] if self._splitting(key) else []
                 agreed = ["--accept-terms"] if ENGINES[key].terms else []       # the server checked that you did
                 self.progress = Progress(ENGINES[key], plan(ENGINES[key], self._splitting(key), self._there(key)), self.rate)
                 self.proc = _spawn([sys.executable, ROOT / "scripts" / "install_extras.py", *agreed, "--only", *first,
-                                    f"studio-{key}"], cwd=ROOT)
+                                    f"studio-{key}"], cwd=ROOT, **({} if WIN else dict(start_new_session=True)))
             except OSError as e:
                 self.failed[key] = [str(e)]
                 continue
-            self.key, self.times[key] = key, [time.time(), 0]
+            self.key, self.times[key] = key, [self.times[key][0] if self.again and key in self.times else time.time(), 0]
+            self.again = False
             threading.Thread(target=self._read, args=(self.proc, key, self.progress), daemon=True).start()
             threading.Thread(target=self._watch, args=(self.proc, self.progress), daemon=True).start()
             return
@@ -403,6 +450,11 @@ class Installer:
             with self.lock:
                 progress.look()
                 self.rate = progress.rate
+                stuck = progress.stuck()
+            if stuck:                                  # the next connection is often a fast one again
+                self.log.append("The download was very slow, so it's starting a new connection.")
+                self.restart()
+                return
             time.sleep(2)
 
     def _read(self, proc, key, progress) -> None:
@@ -415,7 +467,12 @@ class Installer:
         proc.wait()
         with self.lock:
             self.times[key][1] = time.time()
-            if not installed(key) or outdated(key):
+            if self.closed:
+                self.key = ""
+                return
+            if self.again:
+                self.waiting.insert(0, key)
+            elif not installed(key) or outdated(key):
                 self.failed[key] = list(self.log)[-12:]
                 self.times.pop(key)
             self._next()
@@ -428,14 +485,14 @@ class Installer:
 
     def _engine(self, k: str, e: Engine) -> dict:
         have, old = installed(k), outdated(k)
-        d = dict(label=e.label, gb=e.gb, vram=e.vram, terms=e.terms, installed=have, outdated=old,
+        d = dict(label=e.label, gb=e.gb, vram=e.vram, terms=e.terms, installed=have, outdated=old, extras=have and old and e.only_extras(),
                  status="installing" if k == self.key else "waiting" if k in self.waiting else "failed" if k in self.failed
                  else "update" if old else "installed" if have else "none", left=0, total=0, done=0.0)
         if k in self.times:
             d["start"], d["end"] = self.times[k]
         if k == self.key and self.progress:
             p = self.progress
-            d.update(left=p.left, total=p.total, done=min(0.99, 1 - p.left / p.total) if p.total else 0.0)
+            d.update(left=p.left, total=p.total, first=0 if have else p.first_left, done=min(0.99, 1 - p.left / p.total) if p.total else 0.0)
         elif not have or old:
             split = self._splitting(k) and not any(x in ("ace", "yue", "song") for x in [self.key, *self.waiting] if x != k)
             d["left"] = d["total"] = sum(n for _, n in plan(e, split, self._there(k)))
