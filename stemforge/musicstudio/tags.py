@@ -102,19 +102,20 @@ def wav(src: Path, out: Path, tags: dict) -> bool:
 
 def unsigned(data: bytes) -> bytes:
     """MP3 without the encoder's name, which LAME writes in the unused bits between the sound, at any bit position."""
-    name, data = b"LAME3.", bytearray(data)
-    whole, bits = int.from_bytes(name, "big"), 8 * len(name)
-    for shift in range(8):
-        n = len(name) + (shift > 0)
-        room = 8 * n - bits - shift
-        want, mask = whole << room, ((1 << bits) - 1) << room
-        inner = want.to_bytes(n, "big")[1:-1] if shift else name
-        at = data.find(inner)
-        while at >= 0:
-            a = at - (shift > 0)
-            if a >= 0 and int.from_bytes(data[a:a + n], "big") & mask == want:
-                data[a:a + n] = (int.from_bytes(data[a:a + n], "big") & ~mask).to_bytes(n, "big")
-            at = data.find(inner, at + 1)
+    data = bytearray(data)
+    for name in (b"LAME3.", b"LAME4."):
+        whole, bits = int.from_bytes(name, "big"), 8 * len(name)
+        for shift in range(8):
+            n = len(name) + (shift > 0)
+            room = 8 * n - bits - shift
+            want, mask = whole << room, ((1 << bits) - 1) << room
+            inner = want.to_bytes(n, "big")[1:-1] if shift else name
+            at = data.find(inner)
+            while at >= 0:
+                a = at - (shift > 0)
+                if a >= 0 and int.from_bytes(data[a:a + n], "big") & mask == want:
+                    data[a:a + n] = (int.from_bytes(data[a:a + n], "big") & ~mask).to_bytes(n, "big")
+                at = data.find(inner, at + 1)
     return bytes(data)
 
 

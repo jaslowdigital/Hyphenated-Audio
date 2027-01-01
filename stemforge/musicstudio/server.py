@@ -3,6 +3,7 @@ internet. One worker makes songs and finishes takes in order, because each uses 
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import queue
@@ -352,7 +353,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     lib = lib or Library()
     worker, installer = Worker(lib), engine.Installer()
     app = FastAPI(title=NAME, docs_url=None, redoc_url=None, openapi_url=None)
-    app.state.worker = worker
+    app.state.worker, app.state.installer = worker, installer
+    atexit.register(installer.close)
 
     @app.middleware("http")
     async def only_this_page(request: Request, call_next):
@@ -446,6 +448,9 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
                 ask = page.request(sf.info(str(src)).duration) | dict(source=str(src))
             else:
                 ask = page.request()
+            if key == "ace" and engine.missing(key, ask.get("model", "")):
+                raise HTTPException(409, "Adding instruments needs a part of the Fast engine that isn't downloaded yet." if ask["model"].endswith("base")
+                                    else "Max mode needs a part of the Fast engine that isn't downloaded yet. Turn Max mode off to make it now.")
             if getattr(page, "sample", "") and key == "voice":
                 ask["sample"] = voice_source(page.sample, page.allowed)
             if getattr(page, "start", "") and kind == "video":
@@ -715,6 +720,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             raise HTTPException(422, "Choose an instrument from the list.")
         if any(k in stems.REDRAWN for k in r.want):
             need("ace")
+            if engine.missing("ace", "acestep-v15-base"):
+                raise HTTPException(409, "These instruments need a part of the Fast engine that isn't downloaded yet.")
 
         def queue_it(s):
             t = lib.take(s, n)
@@ -886,12 +893,17 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             raise HTTPException(404, "Unknown engine.")
         if engine.ENGINES[key].terms and not agree:
             raise HTTPException(409, "Read and accept this model's terms first.")
-        if engine.outdated(key):                       # an update replaces files that are in use
+        if engine.outdated(key) and not engine.ENGINES[key].only_extras():       # an update replaces files that are in use
             if installer.running:
                 raise HTTPException(409, "Another engine is being installed. Update this one when it's done.")
             if worker.now or not worker.jobs.empty():
                 raise HTTPException(409, "Something is being made. Update when it's done.")
         installer.start(key)
+        return installer.state()
+
+    @app.post("/api/engine/restart")
+    def restart_install():
+        installer.restart()
         return installer.state()
 
     @app.delete("/api/engine/{key}/install")
@@ -933,6 +945,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             raise HTTPException(403, "The studio can't be closed from a browser. Sign out instead.")
         for flag in list(worker.cancel.values()):
             flag.set()
+        threading.Thread(target=installer.close, daemon=True).start()       # a download goes on the next time
         if on_quit:
             threading.Timer(0.8, on_quit).start()
         return {}

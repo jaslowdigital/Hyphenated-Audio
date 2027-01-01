@@ -682,7 +682,7 @@ def installs(tmp_path, monkeypatch):
         return d / "python"
     monkeypatch.setattr(x, "_engine_env", env)
     monkeypatch.setattr(x, "_check", lambda *a: None)
-    monkeypatch.setattr(x, "run", lambda cmd, **k: did.append(str(cmd[3])))
+    monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo))
     monkeypatch.setattr(x.shutil, "disk_usage", lambda d: type("U", (), dict(free=1e12)))
     args = type("A", (), dict(accept_terms=True, cpu=True))
 
@@ -1068,7 +1068,7 @@ def about_file(data, tmp_path, name="x"):
     """What FFmpeg reads in it."""
     f = tmp_path / name
     f.write_bytes(data)
-    r = subprocess.run(["ffprobe", "-v", "error", "-of", "json", "-show_format", "-show_streams", str(f)], capture_output=True, text=True)
+    r = subprocess.run(["ffprobe", "-v", "error", "-of", "json", "-show_format", "-show_streams", str(f)], capture_output=True, encoding="utf-8")
     d = json.loads(r.stdout)
     assert not r.stderr
     return {**d["format"].get("tags", {}), **d["streams"][0].get("tags", {})}
@@ -1148,7 +1148,126 @@ def test_the_encoder_doesnt_sign_the_mp3(tmp_path):
     b = tags.unsigned(a)
     (tmp_path / "new.mp3").write_bytes(b)
     bits = lambda x: bin(int.from_bytes(b"\1" + x, "big"))[3:]
-    name = bits(b"LAME3.")
-    assert name in bits(a) and name not in bits(b) and len(a) == len(b)
+    names = bits(b"LAME3."), bits(b"LAME4.")
+    assert any(n in bits(a) for n in names) and not any(n in bits(b) for n in names) and len(a) == len(b)
     pcm = lambda f: subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-f", "s16le", "-"], capture_output=True, check=True).stdout
     assert len(pcm(raw)) > 300_000 and pcm(raw) == pcm(tmp_path / "new.mp3")
+
+
+def test_fast_is_usable_before_its_extras(installs, client, monkeypatch):
+    e = engine.ENGINES["ace"]
+    x, args = installs.x, type("A", (), dict(accept_terms=True, cpu=True))
+    monkeypatch.setattr(engine, "installed", lambda k: (engine.ENGINES[k].dir / engine.READY).is_file())
+    installs("ace") and (e.dir / engine.READY).unlink()                            # from nothing
+    (e.dir / "before.json").unlink(missing_ok=True)
+    did = []
+    monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo))
+    x.studio_engine("ace", args, core=True)
+    assert did == ["ACE-Step/Ace-Step1.5"] and engine.installed("ace") and engine.outdated("ace") and e.only_extras()
+    assert engine.missing("ace", "acestep-v15-sft") and not engine.missing("ace", "acestep-v15-turbo")
+    s = client.get("/api/state").json()["setup"]["engines"]["ace"]
+    assert s["extras"] and 9e9 < s["left"] < 16e9
+    assert client.post("/api/create/song", json={**SONG, "model": "ace", "max_mode": True}).status_code == 409
+    assert client.post("/api/create/song", json={**SONG, "model": "ace"}).status_code == 200
+    monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo) if "sft" in repo else 1 / 0)          # cut off in the last one
+    with pytest.raises(ZeroDivisionError):
+        x.studio_engine("ace", args)
+    assert engine.installed("ace") and not engine.missing("ace", "acestep-v15-sft") and engine.missing("ace", "acestep-v15-base")
+    monkeypatch.setattr(x, "get_model", lambda repo, *a: did.append(repo))
+    x.studio_engine("ace", args)
+    assert did[1:] == ["ACE-Step/acestep-v15-sft", "ACE-Step/acestep-v15-base"] and not engine.outdated("ace")
+
+
+def test_a_broken_download_goes_on(tmp_path, monkeypatch):
+    """A server that breaks off, sends a damaged file once, and then behaves."""
+    import hashlib
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    sys.path.insert(0, str(engine.ROOT / "scripts"))
+    import get_model as g
+    big, small, asked = os.urandom(900_000), b"hello", []
+    bad = [True]
+
+    class Hub(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            start = int((self.headers.get("Range") or "bytes=0-")[6:-1])
+            if "/api/" in self.path:
+                body = json.dumps(dict(siblings=[
+                    dict(rfilename="sub/big.bin", size=len(big), blobId="x", lfs=dict(sha256=hashlib.sha256(big).hexdigest())),
+                    dict(rfilename="a.txt", size=5, blobId=hashlib.sha1(b"blob 5\0hello").hexdigest()), dict(rfilename="no.bin", size=9, blobId="y")])).encode()
+            elif "big" in self.path:
+                asked.append(start)
+                body = big[start:]
+                if bad[0] and start == 600_000:
+                    bad[0], body = False, body[:-1] + bytes([body[-1] ^ 1])
+            else:
+                body = small
+            self.send_response(206 if start else 200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:300_000] if "big" in self.path else body)           # never more than this at once
+            self.close_connection = True
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Hub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(g, "HUB", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(g.time, "sleep", lambda s: None)
+    old = tmp_path / ".cache/huggingface/download/a.incomplete"
+    old.parent.mkdir(parents=True)
+    old.touch()
+    g.get_model("who/what", "main", tmp_path, ["*big*", "*.txt"])
+    assert (tmp_path / "sub/big.bin").read_bytes() == big and (tmp_path / "a.txt").read_bytes() == small
+    assert asked == [0, 300_000, 600_000] * 2                                     # resumed, found damaged, and once more
+    assert not old.exists() and not list(tmp_path.rglob("*.part")) and not (tmp_path / "no.bin").exists()
+    g.get_model("who/what", "main", tmp_path, ["*big*", "*.txt"])
+    assert len(asked) == 6                                                        # nothing to do
+    (tmp_path / ".files.json").unlink()
+    (tmp_path / "sub/big.bin").write_bytes(big[:-1] + b"?")                       # the right size, but not the right file
+    g.get_model("who/what", "main", tmp_path, ["*big*"])
+    assert (tmp_path / "sub/big.bin").read_bytes() == big
+    server.shutdown()
+
+
+def test_a_stuck_download_starts_a_new_connection(client, tmp_path, monkeypatch):
+    from stemforge.musicstudio import progress
+    monkeypatch.setattr(engine, "installed", lambda k: False)
+    ran, real, order = [], engine._spawn, []
+
+    def spawn(cmd, **kw):
+        ran.append(cmd)
+        return real([sys.executable, "-c", "import subprocess,sys,time;print('==> studio-ace-core');print('==> downloading ACE-Step/Ace-Step1.5',flush=True);"
+                                            "subprocess.run([sys.executable,'-c','import time;time.sleep(60)'])"], **kw)
+    monkeypatch.setattr(engine, "_spawn", spawn)
+    client.post("/api/engine/ace/install")
+    setup = lambda: client.get("/api/state").json()["setup"]
+    assert [str(c).split("-")[-1] for c in ran[0][3:]][:5] == ["core", "torch", "separation", "splitmodel", "ace"]
+    end = time.time() + 15
+    client.post("/api/engine/restart")
+    while len(ran) < 2 and time.time() < end:
+        time.sleep(0.05)
+    s = setup()
+    assert len(ran) == 2 and s["installing"] == "ace" and not s["failed"]
+    assert 0 < s["engines"]["ace"]["first"] < s["engines"]["ace"]["left"] - 9e9
+    client.app.state.installer.close()
+    assert client.app.state.installer.proc.poll() is not None
+    time.sleep(0.3)
+    assert len(ran) == 2 and not setup()["installing"]
+
+    now = [1000.0]
+    monkeypatch.setattr(progress, "time", type("T", (), dict(time=staticmethod(lambda: now[0]))))
+    p = progress.Progress(engine.ENGINES["ace"], [["ACE-Step/Ace-Step1.5", 10 ** 10]])
+    monkeypatch.setattr(p, "_measure", lambda step: p.fetched)
+    p.fetched = 0
+    p.line("==> downloading ACE-Step/Ace-Step1.5")
+
+    def minutes(m, speed):
+        out = False
+        for _ in range(int(m * 30)):
+            now[0] += 2
+            p.fetched += 2 * speed
+            p.look()
+            out = out or p.stuck()
+        return out
+    assert not minutes(5, 5_000_000) and not minutes(5, 100_000) and minutes(5, 100_000)
