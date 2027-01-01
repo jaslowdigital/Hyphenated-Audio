@@ -462,7 +462,7 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         now = lib.rev                                    # read before the songs: a change in between is sent again
         return dict(name=NAME, version=VERSION, setup=installer.state(), now=worker.now, rev=now,
                     items=lib.all() if rev != now else None, shelf=lib.shelf(),
-                    folder=str(lib.root), can_split=bool(available_backend()), ffmpeg=bool(shutil.which("ffmpeg")),
+                    folder=str(lib.root), can_split=bool(available_backend()), can_sing=engine.can_sing(), ffmpeg=bool(shutil.which("ffmpeg")),
                     parts=stems.PARTS, redrawn=stems.REDRAWN, keys=create.KEYS, spoken=create.SPOKEN, hosted=bool(domain), languages=create.LANGUAGES, instruments=create.INSTRUMENTS, assist=worker.assist)
 
     def need(key: str):
@@ -475,6 +475,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     def can_sing(page) -> None:
         """Whether the song can get the voice that's asked for."""
         from ..separate import available_backend
+        if not engine.can_sing():
+            raise HTTPException(409, "Custom singing voices aren't part of this version yet.")
         need("sing")
         if not available_backend():
             raise HTTPException(409, "Custom singing voices need stem splitting, which is installed together with them. Install them again.")

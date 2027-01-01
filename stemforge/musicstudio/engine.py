@@ -176,6 +176,11 @@ def installed(key: str) -> bool:
     return python(key).is_file() and (ENGINES[key].dir / READY).is_file()
 
 
+def can_sing() -> bool:
+    """Whether this version has the part that sings in a custom voice. Without it, the page doesn't offer it."""
+    return (RUNNERS / "sing.py").is_file()
+
+
 def missing(key: str, model: str) -> bool:
     """Whether this extra is still to be downloaded."""
     had = ENGINES[key].has()

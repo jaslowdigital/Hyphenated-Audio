@@ -1510,3 +1510,11 @@ def test_the_new_voice_goes_where_the_old_one_was(tmp_path):
     stems.resing(tmp_path / "lead.wav", tmp_path / "new.wav", tmp_path / "rest.wav", tmp_path / "out.wav")
     y, r = sf.read(str(tmp_path / "out.wav"))
     assert r == sr and y.shape == lead.shape and abs(y - lead - rest)[2000:-2000].max() < 0.01
+
+
+def test_custom_voices_are_only_offered_when_they_can_sing(client, tmp_path, monkeypatch):
+    assert client.get("/api/state").json()["can_sing"]
+    monkeypatch.setattr(engine, "RUNNERS", tmp_path)
+    assert not client.get("/api/state").json()["can_sing"]
+    r = client.post("/api/create/song", json={**SONG, "singer": "a/1"})
+    assert r.status_code == 409 and "aren't part" in r.json()["detail"]
