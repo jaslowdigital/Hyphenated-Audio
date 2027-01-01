@@ -99,6 +99,9 @@ class Library:
                 if (t.get("stems") or {}).get("status") in ACTIVE:
                     t["stems"].update(status="failed", message="Stopped when the program closed.")
                     changed = True
+                if (t.get("voice") or {}).get("status") in ACTIVE:
+                    t["voice"] = {"status": "failed", "message": "Stopped when the program closed."}
+                    changed = True
             if changed:
                 self.save(s)
 

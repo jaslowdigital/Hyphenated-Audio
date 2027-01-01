@@ -99,6 +99,10 @@ class Split(BaseModel):
     rest: bool = False                                 # one instrument, and the song without it
 
 
+class Resing(create.Singer):
+    singer: str = Field(min_length=1, max_length=40)
+
+
 class Opinion(BaseModel):
     like: int = Field(0, ge=-1, le=1)
 
@@ -137,6 +141,7 @@ class Worker:
         self.cancel: dict[str, threading.Event] = {}
         self.now: dict | None = None
         self.assist: dict | None = None                  # the latest writing help
+        self.numbering = threading.Lock()                # so two new versions can't take the same number
         threading.Thread(target=self._loop, daemon=True).start()
 
     def add_item(self, item: dict, request: dict) -> None:
@@ -157,6 +162,10 @@ class Worker:
         self.cancel[f"{song_id}/{n}"] = threading.Event()
         self.jobs.put(("split", song_id, n, ask))
 
+    def add_sing(self, song_id: str, n: int, ask: dict) -> None:
+        self.cancel[f"{song_id}/{n}/voice"] = threading.Event()
+        self.jobs.put(("sing", song_id, n, ask))
+
     def _loop(self):
         while True:
             kind, song_id, n, opts = self.jobs.get()
@@ -166,6 +175,8 @@ class Worker:
                     self._finish(song_id, n, opts)
                 elif kind == "split":
                     self._split(song_id, n, opts)
+                elif kind == "sing":
+                    self._sing(song_id, n, opts)
                 else:
                     (self._make if kind == "make" else self._help)(song_id, opts)
             except KeyError:
@@ -261,11 +272,66 @@ class Worker:
         if not self.lib.get(song_id)["takes"]:
             return self._end(song_id, "failed", "The engine finished without making anything.")
         self._end(song_id, "done", "")
-        if song["settings"].get("finish"):
+        made, x = [t["n"] for t in self.lib.get(song_id)["takes"]], song["settings"]
+        if x.get("singer"):
+            for n in made:
+                self.cancel[f"{song_id}/{n}/voice"] = threading.Event()
+            self.lib.update(song_id, lambda s: [t.update(voice=dict(status="queued")) for t in s["takes"] if t["n"] in made])
+            made = [self._sing(song_id, n, x) for n in made]
+        if x.get("finish"):
             from ..separate import available_backend
-            for t in self.lib.get(song_id)["takes"]:
-                self.lib.update(song_id, lambda s: self.lib.take(s, t["n"]).update(finish=dict(status="queued")))
-                self.add_finish(song_id, t["n"], FinishRequest(split=bool(available_backend())))
+            for n in made:
+                self.lib.update(song_id, lambda s: self.lib.take(s, n).update(finish=dict(status="queued")))
+                self.add_finish(song_id, n, FinishRequest(split=bool(available_backend())))
+
+    def _sing(self, song_id: str, n: int, ask: dict) -> int:
+        """Adds a version with the lead voice sung by someone else. Returns its number, or n when that didn't work."""
+        flag, d = self.cancel[f"{song_id}/{n}/voice"], self.lib.dir(song_id)
+        self.now = dict(kind="sing", song=song_id, take=n, stage="Starting", progress=0.0, started=time.time())
+
+        def put(**kw):
+            self.lib.update(song_id, lambda s: self.lib.take(s, n).update(voice=kw))
+        event = lambda e: None if "done" in e else self._event(e | dict(take=n))
+        mixed = d / "voice.part"
+        try:
+            put(status="working")
+            src = d / self.lib.take(self.lib.get(song_id), n)["file"]
+            try:
+                sample = self.path(ask["singer"], VOICED)
+            except KeyError:
+                raise engine.EngineError("The recording of this voice was deleted.")
+            with tempfile.TemporaryDirectory(prefix="hyph_voice_", ignore_cleanup_errors=True) as tmp:
+                tmp = Path(tmp)
+                engine.release()                         # the separator needs the graphics card
+                req = tmp / "split.json"
+                req.write_text(json.dumps(dict(src=str(src), out=str(tmp), want=["lead"], rest=True)), encoding="utf-8")
+                engine.follow([sys.executable, "-m", "stemforge.musicstudio.stems", req], event, flag)
+                lead, rest, new, seed = tmp / "lead.wav", tmp / "not-lead.wav", tmp / "new", secrets.randbelow(2**31)
+                if abs(stems.fit(lead, 48000, sf.info(str(lead)).frames)).max() < stems.SILENT:
+                    raise engine.EngineError("No singing was found in this song.")
+                new.mkdir()
+                engine.generate("sing", dict(source=str(lead), sample=str(sample), sample_from=ask.get("singer_from", 0),
+                                             strength=ask.get("singer_strength", 50), octave=ask.get("singer_octave", 0),
+                                             plan=[dict(n=1, seed=seed)]), new, event, flag)
+                self._event(dict(stage="Mixing", take=n, progress=0.98))
+                stems.resing(lead, new / "take_1.wav", rest, mixed)
+            with self.numbering:
+                to = max(t["n"] for t in self.lib.get(song_id)["takes"]) + 1
+                os.replace(mixed, d / f"take_{to}.wav")
+                self.lib.add_take(song_id, to, seed, how=f"Sung by {ask.get('singer_title') or 'a custom voice'}, "
+                                  f"strength {ask.get('singer_strength', 50)}%", source=n, sung=True)
+            put(status="done")
+            return to
+        except engine.Stopped:
+            put(status="stopped", message="You stopped this.")
+        except KeyError:
+            raise                                        # the song itself is gone
+        except Exception as e:
+            put(status="failed", message=str(e))
+        finally:
+            mixed.unlink(missing_ok=True)
+            self.cancel.pop(f"{song_id}/{n}/voice", None)
+        return n
 
     def _end(self, song_id, status, message):
         self.lib.update(song_id, lambda s: s.update(status="done" if s["takes"] else status,
@@ -406,6 +472,15 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     def problems(e: ValidationError) -> HTTPException:
         return HTTPException(422, " ".join(f"{x['loc'][0] if x['loc'] else 'Page'}: {x['msg'].removeprefix('Value error, ')}." for x in e.errors()))
 
+    def can_sing(page) -> None:
+        """Whether the song can get the voice that's asked for."""
+        from ..separate import available_backend
+        need("sing")
+        if not available_backend():
+            raise HTTPException(409, "Custom singing voices need stem splitting, which is installed together with them. Install them again.")
+        voice_source(page.singer, page.allowed)
+        page.singer_title = page.singer_title or lib.get(page.singer.split("/")[0])["title"][:120]
+
     def voice_source(ref: str, allowed: bool) -> str:
         """The recording to take a voice from. Voices made from a description aren't anyone's, and saved ones were asked about."""
         path, item = worker.path(ref, VOICED), lib.get(ref.split("/")[0])
@@ -446,6 +521,8 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
             page = create.KINDS[kind].model_validate(await request.json())
             key = getattr(page, "engine", kind)
             need(key)
+            if getattr(page, "singer", ""):
+                can_sing(page)
             if kind == "remake":
                 src = worker.path(page.source, SOUNDING)
                 page.source_title = lib.get(page.source.split("/")[0])["title"]
@@ -581,10 +658,10 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
         lib.change_shelf(lambda d: d.update({shelf: [x for x in d[shelf] if x["id"] != entry]}))
         return {}
 
-    editing = threading.Lock()
+    editing = worker.numbering
 
     def not_busy(s):
-        if s["status"] in ACTIVE or any((t.get(x) or {}).get("status") in ACTIVE for t in s["takes"] for x in ("finish", "stems")):
+        if s["status"] in ACTIVE or any((t.get(x) or {}).get("status") in ACTIVE for t in s["takes"] for x in ("finish", "stems", "voice")):
             raise HTTPException(409, "This is still being worked on. Stop it or let it finish first.")
 
     @app.patch("/api/items/{song_id}")
@@ -745,6 +822,30 @@ def create_app(lib: Library | None = None, on_quit=None, domain: str = "", door:
     @app.post("/api/items/{song_id}/takes/{n}/stems/stop")
     def stop_split(song_id: str, n: int):
         flag = worker.cancel.get(f"{song_id}/{n}")
+        if flag:
+            flag.set()
+        return {}
+
+    @app.post("/api/items/{song_id}/takes/{n}/sing")
+    def sing(song_id: str, n: int, r: Resing):
+        """A new version of a finished song, sung in another voice."""
+        lib.take(lib.get(song_id), n)
+        can_sing(r)
+
+        def queue_it(s):
+            t = lib.take(s, n)
+            if s["kind"] not in ("song", "audio"):
+                raise HTTPException(409, "Only songs and your own audio can get another voice.")
+            if s["status"] in ACTIVE or (t.get("voice") or {}).get("status") in ACTIVE:
+                raise HTTPException(409, "This is still being worked on. Let it finish first.")
+            t["voice"] = dict(status="queued")
+        s = lib.update(song_id, queue_it)
+        worker.add_sing(song_id, n, r.model_dump())
+        return s
+
+    @app.post("/api/items/{song_id}/takes/{n}/sing/stop")
+    def stop_singing(song_id: str, n: int):
+        flag = worker.cancel.get(f"{song_id}/{n}/voice")
         if flag:
             flag.set()
         return {}

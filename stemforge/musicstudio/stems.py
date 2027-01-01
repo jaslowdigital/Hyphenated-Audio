@@ -98,6 +98,25 @@ def split(src: Path, out: Path, want: list[str], rest: bool, say=lambda **k: Non
         return wrote
 
 
+def resing(lead: Path, sung: Path, rest: Path, out: Path) -> None:
+    """The song with its lead voice sung by someone else: as loud as the first singer, and in the same place."""
+    import numpy as np
+    import soundfile as sf
+    from scipy.signal import butter, sosfiltfilt
+    i = sf.info(str(rest))
+    old, new, music = (fit(p, i.samplerate, i.frames) for p in (lead, sung, rest))
+    hear = lambda x: float(np.sqrt(np.mean(np.square(x, dtype="float64"))))
+    size = hear(new[:, 0])
+    if size < 1e-5:
+        raise RuntimeError("The new voice came out silent. Try another part of its recording.")
+    y = new * np.clip([hear(old[:, c]) / size for c in (0, 1)], 0, 8).astype("float32")
+    if i.samplerate >= 32000:                             # the voice model stops at 12 kHz. The air above it is the first singer's
+        y += sosfiltfilt(butter(6, 11500, "highpass", fs=i.samplerate, output="sos"), old, axis=0).astype("float32")
+    y += music
+    top = float(abs(y).max())
+    sf.write(str(out), y if top <= 0.99 else y * (0.99 / top), i.samplerate, subtype="PCM_24", format="WAV")
+
+
 def midi(part: Path, song: Path, key: str, out: Path) -> Path | None:
     """The part's notes, or None when there are none."""
     from ..audio_io import SAMPLE_RATE, load_audio

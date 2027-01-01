@@ -11,6 +11,8 @@ Its authors keep their copyright, and their licenses require these notices to st
 | YuE2 code (the YuE2 authors, https://github.com/multimodal-art-projection/YuE) | Composer songs | Apache-2.0. Includes parts of stable-audio-tools and SnakeBeta, both MIT |
 | YuE2-3B and YuE2-Vae models (M-A-P, https://huggingface.co/m-a-p/YuE2-3B) | Composer songs | CC BY-NC 4.0, plus permission for individual creators to use them free and sell what they make. Companies need a commercial license. Downloaded only after you accept this. Terms: https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE |
 | Chatterbox code and models (Resemble AI, Copyright (c) 2025 Resemble AI, https://github.com/resemble-ai/chatterbox), with its Perth watermarker | Speech in your own or a designed voice | MIT |
+| SoulX-Singer code and voice model, with the RMVPE pitch model (Soul-AILab, https://github.com/Soul-AILab/SoulX-Singer) | Custom singing voices | Apache-2.0. Includes parts of Amphion and Vocos, both MIT |
+| Whisper base model (OpenAI, https://huggingface.co/openai/whisper-base) | Custom singing voices | Apache-2.0 |
 | Whisper large-v3-turbo model (OpenAI, https://huggingface.co/openai/whisper-large-v3-turbo) | Writing down recordings | MIT |
 | HeartMuLa: heartlib code, HeartMuLa-oss-3B-happy-new-year, HeartCodec-oss-20260123 and HeartMuLaGen models (HeartMuLa Team, https://github.com/HeartMuLa/heartlib) | Making songs | Apache-2.0 |
 | Parler-TTS Mini v1.1 code and model (Hugging Face, https://github.com/huggingface/parler-tts), and the FLAN-T5 Large tokenizer (Google) | Speech | Apache-2.0 |

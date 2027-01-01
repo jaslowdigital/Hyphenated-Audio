@@ -140,6 +140,13 @@ ENGINES = {e.key: e for e in [
             "whisper": ("openai/whisper-large-v3-turbo", "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
                         ["*.json", "*.safetensors", "merges.txt"])},
            "chatterbox", [f"chatterbox-tts @ {CHATTERBOX}"]),
+    Engine("sing", "Custom singing voices", 10, 8, "3.11", _TORCH27,
+           ["numpy<2", "scipy", "soundfile", "librosa==0.11.0", "transformers==4.57.1", "safetensors", "huggingface-hub"],
+           {"singer": ("Soul-AILab/SoulX-Singer", "6a2191717ed90cc1e33e10a34f40b4f4952261a0", ["model-svc.pt"]),
+            "pitch": ("Soul-AILab/SoulX-Singer-Preprocess", "83dc50289d22a81b1e9998f5b9e111aef7c1fdcd", ["rmvpe/*"]),
+            "whisper": ("openai/whisper-base", "e37978b90ca9030d5170a5c07aadb050351a65bb",
+                        ["config.json", "preprocessor_config.json", "model.safetensors"])},
+           "librosa"),
     Engine("sound", "Sounds", 18, 12, "3.12", _TORCH29,
            ["numpy==1.26.4", "einops==0.8.2", "pillow", "tqdm", "safetensors==0.7.0", "transformers==4.57.1",
             "diffusers==0.37.1", "ftfy", "regex", "imageio", "typing-extensions", "descript-audiotools==0.7.2",
@@ -415,7 +422,7 @@ class Installer:
     @staticmethod
     def _splitting(key: str) -> bool:
         # songs also get stem splitting, which "Finish" uses
-        return key in ("ace", "yue", "song") and (not installed(key) or importlib.util.find_spec("audio_separator") is None)
+        return key in ("ace", "yue", "song", "sing") and (not installed(key) or importlib.util.find_spec("audio_separator") is None)
 
     def restart(self) -> None:
         """Stops the download and goes on with it over a new connection."""
@@ -508,7 +515,7 @@ class Installer:
             p = self.progress
             d.update(left=p.left, total=p.total, first=0 if have else p.first_left, done=min(0.99, 1 - p.left / p.total) if p.total else 0.0)
         elif not have or old:
-            split = self._splitting(k) and not any(x in ("ace", "yue", "song") for x in [self.key, *self.waiting] if x != k)
+            split = self._splitting(k) and not any(x in ("ace", "yue", "song", "sing") for x in [self.key, *self.waiting] if x != k)
             steps = plan(e, split, self._there(k))
             d["total"] = sum(n for _, n in steps)
             d["left"] = d["total"] - fetched(e, steps)

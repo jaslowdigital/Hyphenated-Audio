@@ -89,7 +89,17 @@ class Base(BaseModel):
         return self.title or "Untitled"
 
 
-class Sung(Base):
+class Singer(BaseModel):
+    """Whose voice sings."""
+    singer: str = Field("", max_length=40)                  # "id/take" of a recording of the voice, or "" for the model's own
+    singer_title: str = Field("", max_length=120)
+    singer_from: float = Field(0, ge=0, le=3600)            # where in the recording the voice starts
+    singer_strength: int = Field(50, ge=0, le=100)          # 50 = the voice model's own setting
+    singer_octave: int = Field(0, ge=-1, le=1)
+    allowed: bool = False                                   # you said it's your voice, or that you have permission
+
+
+class Sung(Base, Singer):
     """What a new song and a remake have in common."""
     lyrics: str = Field("", max_length=8000)
     styles: str = Field("", max_length=1000)
@@ -122,6 +132,10 @@ class Sung(Base):
 
     def words(self) -> str:
         return self.lyrics.replace("\r\n", "\n").strip()
+
+    def needs_singing(self) -> None:
+        if self.singer and self.instrumental:
+            raise ValueError("There are no lyrics, so nobody sings. Add lyrics, or turn the custom voice off.")
 
     def _fast(self, **kw) -> dict:
         """What every request to the Fast engine has."""
@@ -187,6 +201,7 @@ class Song(Sung):
             raise ValueError("Add a style first, such as a genre, a mood or an instrument.")
         if not self.tags():
             raise ValueError("Everything in Styles is also in Exclude styles.")
+        self.needs_singing()
         return {"ace": self._new_fast, "yue": self._composer, "song": self._classic}[self.model]()
 
     def _new_fast(self) -> dict:
@@ -256,6 +271,9 @@ class Remake(Sung):
                 "band": "Added " + ", ".join(INSTRUMENTS[x].lower() for x in self.band)}[self.mode]
         return ", ".join([what, *self.tags()])
 
+    def parts(self) -> list[str]:
+        return [self.instrument] if self.mode == "add" else self.band
+
     def request(self, length: float) -> dict:
         if length > 600:
             raise ValueError("Remakes work on songs up to 10 minutes long.")
@@ -263,6 +281,10 @@ class Remake(Sung):
             raise ValueError("Add a style first, so the new part has a sound to aim for.")
         if words(self.styles) and not self.tags():
             raise ValueError("Everything in Styles is also in Exclude styles.")
+        if self.mode == "cover":
+            self.needs_singing()
+        if self.singer and self.mode in ("add", "band") and not self.mix and not any("vocal" in x for x in self.parts()):
+            raise ValueError("The new part has no singing. Choose Mixed together, or turn the custom voice off.")
         ask = dict(seconds=0, plan=self.plan())
         if self.mode == "cover":
             ask |= dict(task="cover", closeness=self.closeness / 100)
@@ -281,7 +303,7 @@ class Remake(Sung):
             if self.mode == "band" and not self.band:
                 raise ValueError("Choose at least one instrument.")
             ask |= dict(task="lego" if self.mode == "add" else "complete", mix=self.mix,
-                        instruments=[self.instrument] if self.mode == "add" else self.band, model="acestep-v15-base")
+                        instruments=self.parts(), model="acestep-v15-base")
         return self._fast(**ask)
 
 
